@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from sys import argv
 
 from uvtask.colors import preference_manager
@@ -8,54 +9,79 @@ from uvtask.formatters import CustomArgumentParser, sanitize_terminal_text
 from uvtask.hooks import argv_hook_flag_parser
 from uvtask.types import ScriptsMapping
 
+COLOR_CHOICES = ("auto", "always", "never")
+_COUNT_FLAGS = re.compile(r"-[qv]+")
+_HELP_FLAGS = re.compile(r"-[qv]*h|--help")
+_VERSION_FLAGS = re.compile(r"-[qv]*V|--version")
+
 
 class ArgvParser:
     def __init__(self, argv_list: list[str] | None = None):
         self._argv = argv_list if argv_list is not None else argv
 
-    def _handle_color_option(self, arg: str, skip_next: bool) -> tuple[bool, bool]:
-        if skip_next:
-            preference_manager.set_preference_from_string(arg)
-            return False, True
-        if arg == "--color":
-            return True, True
-        if arg.startswith("--color="):
-            color_val = arg.split("=", 1)[1]
-            preference_manager.set_preference_from_string(color_val)
-            return False, True
-        return False, False
+    def info_option(self) -> str | None:
+        """Return "help" or "version" when that option comes before any command name."""
+        skip_next = False
+        for arg in self._argv[1:]:
+            if skip_next:
+                skip_next = False
+            elif arg == "--color":
+                skip_next = True
+            elif _HELP_FLAGS.fullmatch(arg):
+                return "help"
+            elif _VERSION_FLAGS.fullmatch(arg):
+                return "version"
+            elif not arg.startswith("-"):
+                return None
+        return None
 
-    def _is_global_flag(self, arg: str) -> bool:
-        return arg in ["-V", "--version", "-h", "--help", "--no-hooks", "--ignore-scripts"]
+    @staticmethod
+    def _count_flags(arg: str) -> tuple[int, int]:
+        if arg == "--quiet":
+            return 1, 0
+        if arg == "--verbose":
+            return 0, 1
+        if _COUNT_FLAGS.fullmatch(arg):
+            return arg.count("q"), arg.count("v")
+        return 0, 0
+
+    @staticmethod
+    def _set_color(value: str) -> bool:
+        if value.lower() not in COLOR_CHOICES:
+            return False
+        preference_manager.set_preference_from_string(value)
+        return True
 
     def parse_global_options(self, scripts: ScriptsMapping) -> tuple[str | None, list[str], int, int, bool]:
-        script_args_list = []
-        global_args = []
-        command_name = None
-        skip_next = False
+        """Split argv into our own options, the command name and the arguments to forward.
+
+        The command name is None when argv has to be handled by argparse instead: no command
+        was given, help or version was requested, or an option is not valid. Nothing may run
+        in those cases, so a later argument is never picked up as the command.
+        """
+        global_args: list[str] = []
         quiet_count = 0
         verbose_count = 0
+        args = self._argv[1:]
+        i = 0
 
-        for i, arg in enumerate(self._argv[1:], 1):
-            skip_next, handled = self._handle_color_option(arg, skip_next)
-            if handled:
-                continue
-
-            if arg in ["-q", "--quiet"]:
-                quiet_count += 1
-                continue
-            if arg in ["-v", "--verbose"]:
-                verbose_count += 1
-                continue
-            if self._is_global_flag(arg):
+        while i < len(args):
+            arg = args[i]
+            i += 1
+            quiet, verbose = self._count_flags(arg)
+            if quiet or verbose:
+                quiet_count += quiet
+                verbose_count += verbose
+            elif arg in argv_hook_flag_parser.FLAGS:
                 global_args.append(arg)
-                continue
-            if arg in scripts or arg == "help":
-                command_name = arg
-                script_args_list = self._argv[i + 1 :]
+            elif arg == "--color" and i < len(args) and self._set_color(args[i]):
+                i += 1
+            elif arg in scripts or not arg.startswith("-"):
+                return arg, args[i:], quiet_count, verbose_count, argv_hook_flag_parser.parse_no_hooks(global_args)
+            elif arg != "--" and not (arg.startswith("--color=") and self._set_color(arg.split("=", 1)[1])):
                 break
 
-        return command_name, script_args_list, quiet_count, verbose_count, argv_hook_flag_parser.parse_no_hooks(global_args)
+        return None, [], quiet_count, verbose_count, argv_hook_flag_parser.parse_no_hooks(global_args)
 
 
 class ArgumentParserBuilder:
@@ -67,6 +93,7 @@ class ArgumentParserBuilder:
             prog="uvtask",
             description="An extremely fast Python task runner.",
             epilog="Use `uvtask help` for more details.",
+            allow_abbrev=False,
         )
 
         parser.add_argument(
@@ -92,7 +119,7 @@ class ArgumentParserBuilder:
         )
         parser.add_argument(
             "--color",
-            choices=["auto", "always", "never"],
+            choices=COLOR_CHOICES,
             default="auto",
             metavar="COLOR_CHOICE",
             help="Control the use of color in output [possible values: auto, always, never]",
@@ -114,7 +141,8 @@ class ArgumentParserBuilder:
                 continue
 
             help_text = sanitize_terminal_text(script_descriptions.get(script_name, f"Run {script_name}"))
-            subparsers.add_parser(script_name, help=help_text, description=help_text)
+            # argparse %-formats help strings, and Python 3.14 rejects a malformed one right here.
+            subparsers.add_parser(script_name, help=help_text.replace("%", "%%"), description=help_text)
 
         help_parser = subparsers.add_parser("help", help="Display documentation for a command", description="Display documentation for a command")
         help_parser.add_argument("command_name", nargs="?", help="The command to show help for")

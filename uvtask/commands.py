@@ -3,10 +3,12 @@ from __future__ import annotations
 from shlex import join as shlex_join
 from subprocess import list2cmdline  # nosec B404
 from sys import exit, platform, stderr
+from typing import NamedTuple, TypeAlias
 
 from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
 from uvtask.formatters import CommandMatcher, CustomArgumentParser, sanitize_terminal_text
+from uvtask.hooks import HookDiscoverer, hook_discoverer
 from uvtask.types import ScriptsMapping
 
 MAX_RESOLVED_COMMANDS = 512
@@ -40,57 +42,76 @@ class CommandValidator:
             exit(1)
 
 
-def _ensure_within_limit(resolved: list[str], command: str) -> None:
-    if len(resolved) > MAX_RESOLVED_COMMANDS:
-        raise ValueError(f"'{command}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
+class ScriptRun(NamedTuple):
+    """A referenced script that has hooks of its own, which run around its commands."""
+
+    pre_hooks: list[Step]
+    commands: list[Step]
+    post_hooks: list[Step]
+
+
+Step: TypeAlias = "str | ScriptRun"
+
+
+def _count_commands(steps: list[Step]) -> int:
+    return sum(1 if isinstance(step, str) else sum(_count_commands(part) for part in step) for step in steps)
+
+
+def _append_args(command: str, script_args: str) -> str:
+    # A newline left at the end of a multiline script would put the arguments on a line of
+    # their own, where the shell runs them as another command.
+    return f"{command.strip()} {script_args}".strip()
 
 
 class CommandResolver:
-    @staticmethod
-    def resolve_command_references(command: str, all_scripts: ScriptsMapping, path: list[str] | None = None) -> list[str]:
-        if path is None:
-            path = []
+    def __init__(self, discoverer: HookDiscoverer | None = None):
+        self._discoverer = discoverer or hook_discoverer
 
-        if command in path:
-            raise ValueError(f"Circular reference detected: {' -> '.join(path)} -> {command}")
+    def resolve(
+        self,
+        script: str | list[str],
+        all_scripts: ScriptsMapping,
+        path: list[str],
+        script_args: str = "",
+        with_hooks: bool = True,
+    ) -> list[Step]:
+        if not isinstance(script, str | list):
+            raise ValueError(f"Invalid script format: expected a string or a list of strings, got {script!r}")
+
+        steps: list[Step] = []
+        for entry in [script] if isinstance(script, str) else script:
+            # `pytest = "pytest"` can only mean the program, not the script itself.
+            runs_own_program = isinstance(script, str) and path[-1:] == [entry]
+            if entry in all_scripts and not runs_own_program:
+                steps.extend(self._resolve_reference(entry, all_scripts, path, script_args, with_hooks))
+            else:
+                steps.append(_append_args(entry, script_args))
+            if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
+                raise ValueError(f"'{path[0] if path else entry}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
+        return steps
+
+    def _resolve_reference(self, name: str, all_scripts: ScriptsMapping, path: list[str], script_args: str, with_hooks: bool) -> list[Step]:
+        if name in path:
+            raise ValueError(f"Circular reference detected: {' -> '.join(path)} -> {name}")
 
         # Each list reference multiplies the expansion, so without a depth bound a handful
         # of nested references resolve to millions of commands.
         if len(path) >= MAX_RESOLUTION_DEPTH:
-            raise ValueError(f"'{command}' is nested more than {MAX_RESOLUTION_DEPTH} references deep")
+            raise ValueError(f"'{name}' is nested more than {MAX_RESOLUTION_DEPTH} references deep")
 
-        if command not in all_scripts:
-            return [command]
-
-        referenced_script = all_scripts[command]
-        child_path = [*path, command]
-
-        if isinstance(referenced_script, str):
-            result = CommandResolver.resolve_command_references(referenced_script, all_scripts, child_path)
-        elif isinstance(referenced_script, list):
-            result = []
-            for cmd in referenced_script:
-                if cmd in all_scripts:
-                    result.extend(CommandResolver.resolve_command_references(cmd, all_scripts, child_path))
-                else:
-                    result.append(cmd)
-                _ensure_within_limit(result, command)
-        else:
-            raise ValueError(f"Invalid script format for '{command}': expected a string or a list of strings")
-
-        _ensure_within_limit(result, command)
-        return result
-
-    @staticmethod
-    def resolve_list_references(commands: list[str], all_scripts: ScriptsMapping) -> list[str]:
-        resolved = []
-        for cmd in commands:
-            if cmd in all_scripts:
-                resolved.extend(CommandResolver.resolve_command_references(cmd, all_scripts))
-            else:
-                resolved.append(cmd)
-            _ensure_within_limit(resolved, cmd)
-        return resolved
+        child_path = [*path, name]
+        commands = self.resolve(all_scripts[name], all_scripts, child_path, script_args, with_hooks)
+        pre_hooks, post_hooks = self._discoverer.discover(name, all_scripts) if with_hooks else ([], [])
+        if not pre_hooks and not post_hooks:
+            return commands
+        # Hooks never receive the forwarded arguments.
+        return [
+            ScriptRun(
+                self.resolve(pre_hooks, all_scripts, child_path),
+                commands,
+                self.resolve(post_hooks, all_scripts, child_path),
+            )
+        ]
 
 
 # cmd.exe consumes these before the child process parses its own argv, so list2cmdline
@@ -112,21 +133,16 @@ class CommandBuilder:
     def __init__(self, resolver: CommandResolver | None = None):
         self._resolver = resolver or CommandResolver()
 
-    def build_commands(self, script: str | list[str], script_args: list[str], all_scripts: ScriptsMapping | None = None) -> list[str]:
-        script_args_str = _join_script_args(script_args) if script_args else ""
-
-        if isinstance(script, str):
-            if all_scripts and script in all_scripts:
-                resolved = self._resolver.resolve_command_references(script, all_scripts)
-                return [f"{cmd} {script_args_str}".strip() for cmd in resolved]
-            return [f"{script} {script_args_str}".strip()]
-        elif isinstance(script, list):
-            if all_scripts:
-                resolved = self._resolver.resolve_list_references(script, all_scripts)
-                return [f"{cmd} {script_args_str}".strip() for cmd in resolved]
-            return [f"{cmd} {script_args_str}".strip() for cmd in script]
-        else:
-            raise ValueError(f"Invalid script format: {script}")
+    def build_commands(
+        self,
+        script: str | list[str],
+        script_args: list[str],
+        all_scripts: ScriptsMapping | None = None,
+        command_name: str | None = None,
+        with_hooks: bool = True,
+    ) -> list[Step]:
+        path = [command_name] if command_name is not None else []
+        return self._resolver.resolve(script, all_scripts or {}, path, _join_script_args(script_args), with_hooks)
 
 
 class HelpCommandHandler:
@@ -172,6 +188,7 @@ class HelpCommandHandler:
         print()
 
         actual_command = scripts.get(command_name, "...")
+        command_name = sanitize_terminal_text(command_name)
         if isinstance(actual_command, list):
             actual_command = actual_command[0] if actual_command else "..."
         actual_command = sanitize_terminal_text(actual_command)
@@ -191,6 +208,7 @@ class HelpCommandHandler:
         print(example_cmd)
 
     def _print_usage_info(self, command_name: str) -> None:
+        command_name = sanitize_terminal_text(command_name)
         command_cmd = color_service.bold_teal(command_name) if preference_manager.supports_color() else command_name
         usage_text = color_service.bold_green("Usage:") if preference_manager.supports_color() else "Usage:"
         prog_text = color_service.bold_teal("uvtask") if preference_manager.supports_color() else "uvtask"
@@ -204,11 +222,13 @@ class HelpCommandHandler:
 
     def _show_command_help(self, command_name: str, scripts: ScriptsMapping, script_descriptions: dict[str, str]) -> None:
         self._validate_command_exists(command_name, scripts)
+        preference_manager.set_output_stream("stdout")
         self._print_description_or_example(command_name, scripts, script_descriptions)
         self._print_usage_info(command_name)
         exit(0)
 
     def _show_general_help(self, parser: "CustomArgumentParser") -> None:
+        preference_manager.set_output_stream("stdout")
         original_epilog = parser.epilog
         help_cmd_text = color_service.bold("uvtask help <command>")
         parser.epilog = f"\n\nUse `{help_cmd_text}` for more information on a specific command."
@@ -227,14 +247,27 @@ class CommandExecutorOrchestrator:
         self._executor = executor
         self._verbose = verbose_output or VerboseOutputHandler()
 
-    def _execute_pre_hooks(self, pre_hooks: list[str], quiet_count: int, verbose_count: int) -> None:
-        for hook_command in pre_hooks:
-            exit_code = self._executor.execute(hook_command, quiet_count, verbose_count)
+    def _run_step(self, step: Step, quiet_count: int, verbose_count: int) -> int:
+        if isinstance(step, str):
+            return self._executor.execute(step, quiet_count, verbose_count)
+        return self._run_script(step, quiet_count, verbose_count)
+
+    def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int) -> int:
+        exit_code = self._execute_pre_hooks(script.pre_hooks, quiet_count, verbose_count)
+        if exit_code != 0:
+            return exit_code
+        exit_code = self._execute_main_commands(script.commands, quiet_count, verbose_count)
+        return self._execute_post_hooks(script.post_hooks, exit_code, quiet_count, verbose_count)
+
+    def _execute_pre_hooks(self, pre_hooks: list[Step], quiet_count: int, verbose_count: int) -> int:
+        for hook in pre_hooks:
+            exit_code = self._run_step(hook, quiet_count, verbose_count)
             if exit_code != 0:
                 self._verbose.show_hook_failure("Pre-hook", exit_code, verbose_count)
-                exit(exit_code)
+                return exit_code
+        return 0
 
-    def _execute_main_commands(self, main_commands: list[str], quiet_count: int, verbose_count: int) -> int:
+    def _execute_main_commands(self, main_commands: list[Step], quiet_count: int, verbose_count: int) -> int:
         main_exit_code = 0
         for i, main_command in enumerate(main_commands):
             if verbose_count > 0 and len(main_commands) > 1:
@@ -242,16 +275,16 @@ class CommandExecutorOrchestrator:
                     color_service.bold_green(f"Executing command {i + 1}/{len(main_commands)}"),
                     file=stderr,
                 )
-            exit_code = self._executor.execute(main_command, quiet_count, verbose_count)
+            exit_code = self._run_step(main_command, quiet_count, verbose_count)
             if exit_code != 0:
                 main_exit_code = exit_code
                 self._verbose.show_command_failure(exit_code, verbose_count)
                 break
         return main_exit_code
 
-    def _execute_post_hooks(self, post_hooks: list[str], main_exit_code: int, quiet_count: int, verbose_count: int) -> int:
-        for hook_command in post_hooks:
-            hook_exit_code = self._executor.execute(hook_command, quiet_count, verbose_count)
+    def _execute_post_hooks(self, post_hooks: list[Step], main_exit_code: int, quiet_count: int, verbose_count: int) -> int:
+        for hook in post_hooks:
+            hook_exit_code = self._run_step(hook, quiet_count, verbose_count)
             if main_exit_code == 0 and hook_exit_code != 0:
                 main_exit_code = hook_exit_code
                 self._verbose.show_hook_failure("Post-hook", hook_exit_code, verbose_count)
@@ -260,17 +293,15 @@ class CommandExecutorOrchestrator:
     def execute(
         self,
         command_name: str,
-        main_commands: list[str],
-        pre_hooks: list[str],
-        post_hooks: list[str],
+        main_commands: list[Step],
+        pre_hooks: list[Step],
+        post_hooks: list[Step],
         quiet_count: int,
         verbose_count: int,
     ) -> None:
         try:
             self._verbose.show_execution_info(command_name, main_commands, pre_hooks, post_hooks, verbose_count)
-            self._execute_pre_hooks(pre_hooks, quiet_count, verbose_count)
-            main_exit_code = self._execute_main_commands(main_commands, quiet_count, verbose_count)
-            main_exit_code = self._execute_post_hooks(post_hooks, main_exit_code, quiet_count, verbose_count)
+            main_exit_code = self._run_script(ScriptRun(pre_hooks, main_commands, post_hooks), quiet_count, verbose_count)
             self._verbose.show_final_exit_code(main_exit_code, verbose_count)
             exit(main_exit_code)
         except KeyboardInterrupt:
@@ -283,9 +314,9 @@ class VerboseOutputHandler:
     @staticmethod
     def show_execution_info(
         command_name: str,
-        main_commands: list[str],
-        pre_hooks: list[str],
-        post_hooks: list[str],
+        main_commands: list[Step],
+        pre_hooks: list[Step],
+        post_hooks: list[Step],
         verbose_count: int,
     ) -> None:
         if verbose_count > 0:

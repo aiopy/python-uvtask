@@ -1,0 +1,151 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).parent.parent.parent.absolute()
+DEPLOY = '[tool.run-script]\ndeploy = "echo DEPLOYED"\n'
+ESC = "\x1b"
+
+
+def run_uvtask(cwd: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    base = {key: value for key, value in os.environ.items() if key not in ("NO_COLOR", "FORCE_COLOR")}
+    return subprocess.run(
+        [sys.executable, "-m", "uvtask", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=cwd,
+        env={**base, "PYTHONPATH": str(PROJECT_ROOT), "PYTHONUTF8": "1", **env},
+    )
+
+
+def write(directory: Path, content: str) -> Path:
+    (directory / "pyproject.toml").write_text(content, encoding="utf-8")
+    return directory
+
+
+class TestCommandSelection:
+    @pytest.mark.parametrize("option", ["--help", "-h", "-qh", "--version", "-V"])
+    def test_info_options_do_not_run_the_command(self, temp_dir: Path, option: str) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), option, "deploy")
+        assert result.returncode == 0
+        assert "DEPLOYED" not in result.stdout
+        assert "uvtask" in result.stdout
+
+    @pytest.mark.parametrize("args", [["tset", "deploy"], ["--dry-run", "deploy"], ["--no-hook", "deploy"], ["--color=bogus", "deploy"]])
+    def test_unknown_token_does_not_run_a_later_command(self, temp_dir: Path, args: list[str]) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), *args)
+        assert result.returncode != 0
+        assert "DEPLOYED" not in result.stdout
+
+    def test_typo_is_reported_with_a_suggestion(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), "deplyo", "deploy")
+        assert "unrecognized subcommand 'deplyo'" in result.stderr
+        assert "'deploy'" in result.stderr
+
+    def test_invalid_color_is_not_reported_as_a_subcommand(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), "--color", "bogus", "deploy")
+        assert "argument --color" in result.stderr
+        assert "subcommand" not in result.stderr
+
+    def test_options_after_the_command_are_forwarded(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), "deploy", "--help", "-qq")
+        assert result.stdout == "DEPLOYED --help -qq\n"
+
+    def test_bundled_quiet_and_verbose(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\nnoisy = "echo out; echo err >&2"\n')
+        quiet = run_uvtask(temp_dir, "-qq", "noisy")
+        assert (quiet.returncode, quiet.stdout, quiet.stderr) == (0, "", "")
+        assert "Exit code: 0" in run_uvtask(temp_dir, "-vv", "noisy").stderr
+        mixed = run_uvtask(temp_dir, "-qv", "noisy")
+        assert mixed.stdout == ""
+        assert "Exit code: 0" in mixed.stderr
+
+
+class TestForwardedArguments:
+    def test_arguments_stay_on_the_last_line_of_a_multiline_script(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\ndeploy = """\necho first\necho last\n"""\n')
+        result = run_uvtask(temp_dir, "deploy", "echo", "INJECTED")
+        assert result.stdout.splitlines() == ["first", "last echo INJECTED"]
+
+
+class TestReferencesAndHooks:
+    def test_script_named_after_its_program(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\necho = "echo"\npre-echo = "echo pre"\nall = ["echo"]\n')
+        assert run_uvtask(temp_dir, "echo", "hi").stdout.splitlines() == ["pre", "hi"]
+        assert run_uvtask(temp_dir, "all", "hi").stdout.splitlines() == ["pre", "hi"]
+
+    @pytest.mark.parametrize("hook", ['["lint"]', '"lint"'])
+    def test_hooks_resolve_script_names(self, temp_dir: Path, hook: str) -> None:
+        write(temp_dir, f'[tool.run-script]\nlint = "echo LINT"\npre-test = {hook}\ntest = "echo TEST"\n')
+        assert run_uvtask(temp_dir, "test", "arg").stdout.splitlines() == ["LINT", "TEST arg"]
+
+    def test_hook_that_references_its_own_command_is_circular(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre-test = ["test"]\ntest = "echo TEST"\n')
+        result = run_uvtask(temp_dir, "test")
+        assert result.returncode == 1
+        assert "Circular reference" in result.stderr
+
+    def test_referenced_scripts_run_their_hooks(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre-build = "echo PRE"\nbuild = "echo BUILD"\npost-build = "echo POST"\nall = ["build", "echo END"]\n')
+        assert run_uvtask(temp_dir, "all", "arg").stdout.splitlines() == ["PRE", "BUILD arg", "POST", "END arg"]
+        assert run_uvtask(temp_dir, "--no-hooks", "all").stdout.splitlines() == ["BUILD", "END"]
+
+    def test_failing_nested_pre_hook_stops_the_pipeline(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre-build = "exit 3"\nbuild = "echo BUILD"\nall = ["build", "echo END"]\n')
+        result = run_uvtask(temp_dir, "all")
+        assert (result.returncode, result.stdout) == (3, "")
+
+    def test_nested_post_hook_runs_after_a_failure(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\nbuild = "exit 4"\npost-build = "echo POST"\nall = ["build", "echo END"]\n')
+        result = run_uvtask(temp_dir, "all")
+        assert (result.returncode, result.stdout) == (4, "POST\n")
+
+
+class TestProjectDiscovery:
+    def test_runs_from_the_closest_project_root(self, temp_dir: Path) -> None:
+        write(temp_dir, f"[tool.run-script]\nwhere = '\"{sys.executable}\" -c \"import os; print(os.getcwd())\"'\n")
+        nested = temp_dir / "a" / "b"
+        nested.mkdir(parents=True)
+        result = run_uvtask(nested, "where")
+        assert result.returncode == 0
+        assert Path(result.stdout.strip()).resolve() == temp_dir.resolve()
+
+    def test_help_and_version_work_without_a_project(self, temp_dir: Path) -> None:
+        assert run_uvtask(temp_dir, "--version").stdout.startswith("uvtask ")
+        result = run_uvtask(temp_dir, "--help")
+        assert result.returncode == 0
+        assert "Usage:" in result.stdout
+
+    @pytest.mark.parametrize("content", ['tool = "x"', '[tool]\nuvtask = "x"', '[tool]\nrun-script = "x"', '[tool.uvtask]\nrun-script = ["a"]'])
+    def test_wrong_section_type_is_a_config_error(self, temp_dir: Path, content: str) -> None:
+        result = run_uvtask(write(temp_dir, content), "test")
+        assert result.returncode == 1
+        assert "must be a table" in result.stderr
+        assert "Traceback" not in result.stderr
+
+
+class TestOutput:
+    def test_percent_sign_in_description(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\ncov = { command = "echo hi", description = "50% done, need 100% coverage" }\n')
+        assert run_uvtask(temp_dir, "cov").stdout == "hi\n"
+        assert "50% done, need 100% coverage" in run_uvtask(temp_dir, "--help").stdout
+        assert "50% done, need 100% coverage" in run_uvtask(temp_dir, "help", "cov").stdout
+
+    def test_c1_and_bidi_characters_are_removed(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\n"x\\u009b" = { command = "echo", description = "a\\u009b31m\\u202eb" }\n')
+        for args in (["--help"], ["help", "x\u009b"]):
+            result = run_uvtask(temp_dir, *args)
+            assert "a31mb" in result.stdout
+            assert "\u009b" not in result.stdout
+
+    def test_color_environment_variables(self, temp_dir: Path) -> None:
+        write(temp_dir, DEPLOY)
+        assert ESC not in run_uvtask(temp_dir, "nope", FORCE_COLOR="0").stderr
+        assert ESC in run_uvtask(temp_dir, "nope", FORCE_COLOR="1").stderr
+        assert ESC not in run_uvtask(temp_dir, "nope", FORCE_COLOR="1", NO_COLOR="1").stderr
+        assert ESC in run_uvtask(temp_dir, "nope", FORCE_COLOR="1", NO_COLOR="").stderr
