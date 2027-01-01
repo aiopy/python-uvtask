@@ -4,13 +4,17 @@ import argparse
 import re
 from collections.abc import Iterable
 from sys import exit, stderr
-from typing import ClassVar, NoReturn, Sequence
+from typing import TYPE_CHECKING, ClassVar, NoReturn, Sequence
 
 from uvtask.colors import color_service, preference_manager
 
+if TYPE_CHECKING:
+    from _typeshed import SupportsWrite
+
 # Script names and descriptions come from pyproject.toml, so dropping ESC and the other
-# control characters keeps a hostile manifest from rewriting what the terminal displays.
-_UNSAFE_TERMINAL_CHARS = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
+# control characters (C0, DEL and C1) keeps a hostile manifest from rewriting what the terminal
+# displays. Bidirectional marks go too, since they reorder the text around them.
+_UNSAFE_TERMINAL_CHARS = re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 
 
 def sanitize_terminal_text(text: str) -> str:
@@ -378,7 +382,7 @@ class CustomHelpFormatter(argparse.RawDescriptionHelpFormatter):
         if hasattr(action, '_choices_actions'):
             for choice_action in action._choices_actions:
                 if choice_action.help:
-                    choices_help[choice_action.dest] = choice_action.help
+                    choices_help[choice_action.dest] = self._expand_help(choice_action)
         return choices_help
 
     def _format_command_line(self, choice: str, help_text: str, width: int) -> list[str]:
@@ -462,11 +466,16 @@ class CustomArgumentParser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
         self._command_matcher = CommandMatcher()
 
+    def print_help(self, file: SupportsWrite[str] | None = None) -> None:
+        if file is None:
+            preference_manager.set_output_stream("stdout")
+        super().print_help(file)
+
     def error(self, message: str) -> NoReturn:
         color_pref = preference_manager.parse_color_from_argv()
         preference_manager.set_preference_from_string(color_pref)
 
-        if "invalid choice:" in message:
+        if "argument COMMAND: invalid choice:" in message:
             match = re.search(r"invalid choice: '([^']+)'", message)
             if match:
                 command = match.group(1)

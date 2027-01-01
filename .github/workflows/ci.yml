@@ -84,6 +84,10 @@ jobs:
         shell: bash
         run: uvx uvtask integration-tests
 
+      - name: functional-tests
+        shell: bash
+        run: uvx uvtask functional-tests
+
       - name: Clean
         if: always()
         shell: bash

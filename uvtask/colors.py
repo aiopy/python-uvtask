@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import sys
 from enum import StrEnum
 from os import getenv
-from sys import argv, stderr
+from sys import argv
 from typing import ClassVar, Protocol
 
 
@@ -28,23 +29,29 @@ class ColorSupportChecker(Protocol):
 
 
 class ColorPreferenceSource(Protocol):
-    def get_preference(self) -> ColorPreference: ...
+    def get_preference(self) -> ColorPreference | None: ...
+
+
+def _no_color_requested() -> bool:
+    return bool(getenv("NO_COLOR"))
+
+
+def _force_color_requested() -> bool:
+    return getenv("FORCE_COLOR", "").lower().strip() not in ("", "0", "false")
 
 
 class EnvironmentColorSupportChecker:
+    def __init__(self, stream_name: str = "stderr"):
+        self._stream_name = stream_name
+
     def supports_color(self) -> bool:
-        no_color = getenv("NO_COLOR")
-        if no_color is not None and no_color.lower().strip() not in ("0", "false"):
+        if _no_color_requested():
             return False
-
-        force_color = getenv("FORCE_COLOR")
-        if force_color is not None and force_color.lower().strip() not in ("0", "false"):
+        if _force_color_requested():
             return True
-
         if getenv("TERM", "").lower() == "dumb":
             return False
-
-        return stderr.isatty()
+        return (sys.stdout if self._stream_name == "stdout" else sys.stderr).isatty()
 
 
 class ColorSupportService:
@@ -79,9 +86,9 @@ class ArgvColorPreferenceSource:
 
 class EnvironmentColorPreferenceSource:
     def get_preference(self) -> ColorPreference | None:
-        if getenv("NO_COLOR") is not None:
+        if _no_color_requested():
             return ColorPreference.NEVER
-        if getenv("FORCE_COLOR") is not None:
+        if _force_color_requested():
             return ColorPreference.ALWAYS
         return None
 
@@ -140,6 +147,12 @@ class ColorPreferenceManager:
         self._preference: ColorPreference | None = None
         self._parser = parser
         self._support_service: ColorSupportService | None = None
+        self._output_stream = "stderr"
+
+    def set_output_stream(self, stream_name: str) -> None:
+        """Choose the stream ("stdout" or "stderr") that automatic color detection looks at."""
+        self._output_stream = stream_name
+        self._support_service = None  # Reset cached service
 
     def set_preference(self, preference: ColorPreference) -> None:
         self._preference = preference
@@ -158,7 +171,7 @@ class ColorPreferenceManager:
 
     def supports_color(self) -> bool:
         if self._support_service is None:
-            self._support_service = ColorSupportService(self.get_preference())
+            self._support_service = ColorSupportService(self.get_preference(), EnvironmentColorSupportChecker(self._output_stream))
         return self._support_service.supports_color()
 
     def parse_color_from_argv(self) -> str:
@@ -174,15 +187,9 @@ class ColorService:
         preference_manager: ColorPreferenceManager,
     ):
         self._preference_manager = preference_manager
-        self._formatter: ColorFormatter | None = None
 
     def _get_formatter(self) -> ColorFormatter:
-        if self._formatter is None:
-            if self._preference_manager.supports_color():
-                self._formatter = AnsiColorFormatter()
-            else:
-                self._formatter = NoOpColorFormatter()
-        return self._formatter
+        return AnsiColorFormatter() if self._preference_manager.supports_color() else NoOpColorFormatter()
 
     def format(self, text: str, style: str) -> str:
         return self._get_formatter().format(text, style)

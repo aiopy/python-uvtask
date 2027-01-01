@@ -63,12 +63,24 @@ class ScriptValueParser:
         raise ValueError(f"Invalid script value for '{script_name}': expected a string, a list of strings, or a table")
 
 
+def _require_table(value: object, name: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"'{name}' must be a table")
+    return value
+
+
+def find_project_root(start: Path) -> Path | None:
+    """Return the closest directory, from start upwards, that has a pyproject.toml."""
+    return next((directory for directory in (start, *start.parents) if (directory / "pyproject.toml").is_file()), None)
+
+
 class RunScriptSectionReader:
     @staticmethod
     def get_run_script_section(tool_section: dict) -> dict:
-        if "uvtask" in tool_section and "run-script" in tool_section["uvtask"]:
-            return tool_section["uvtask"]["run-script"]
-        return tool_section.get("run-script", {})
+        uvtask_section = _require_table(tool_section.get("uvtask", {}), "tool.uvtask")
+        if "run-script" in uvtask_section:
+            return _require_table(uvtask_section["run-script"], "tool.uvtask.run-script")
+        return _require_table(tool_section.get("run-script", {}), "tool.run-script")
 
 
 class ScriptLoader:
@@ -86,7 +98,7 @@ class ScriptLoader:
         if not self._reader.exists():
             return {}
         data = self._reader.read()
-        tool_section = data.get("tool", {})
+        tool_section = _require_table(data.get("tool", {}), "tool")
         run_script = self._section_reader.get_run_script_section(tool_section)
         # Convert all to strings for backward compatibility
         scripts = {}
@@ -105,7 +117,7 @@ class ScriptLoader:
             return {}, {}
 
         data = self._reader.read()
-        tool_section = data.get("tool", {})
+        tool_section = _require_table(data.get("tool", {}), "tool")
         run_script = self._section_reader.get_run_script_section(tool_section)
 
         scripts: dict[str, str | list[str]] = {}

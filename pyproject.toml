@@ -27,7 +27,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -49,7 +48,7 @@ keywords = [
 license = { text = "MIT" }
 name = "uvtask"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 [dependency-groups]
 dev = [
@@ -75,9 +74,10 @@ skips = []
 [tool.coverage.paths]
 source = ["uvtask"]
 [tool.coverage.run]
+patch = ["subprocess"]
 data_file = ".venv/var/coverage/.coverage"
 disable_warnings = ["no-data-collected"]
-source = ["tests"]
+source = ["uvtask"]
 [tool.coverage.report]
 fail_under = 85
 [tool.coverage.html]
@@ -97,7 +97,7 @@ testpaths = ["tests"]
 [tool.ruff]
 cache-dir = ".venv/var/ruff"
 line-length = 160
-target-version = "py313"
+target-version = "py311"
 respect-gitignore = true
 fix = true
 lint.select = [
@@ -131,7 +131,7 @@ known-first-party = ["uvtask"]
 max-complexity = 10
 
 [tool.ty.environment]
-python-version = "3.13"
+python-version = "3.11"
 
 [tool.ty.src]
 exclude = [
@@ -153,7 +153,7 @@ security-analysis = { command = ["security-analysis:licenses", "security-analysi
 "security-analysis:vulnerabilities:code" = { command = "uv run bandit -r -c pyproject.toml uvtask tests", description = "Scan code for security vulnerabilities using bandit" }
 "security-analysis:vulnerabilities:pkgs" = { command = "uv audit", description = "Scan code for security vulnerabilities using audit" }
 static-analysis = { command = ["static-analysis:linter", "static-analysis:types"], description = "Run all static analysis checks" }
-"static-analysis:linter" = { command = "uv run ruff check uvtask tests", description = "Run linter checks using ruff" }
+"static-analysis:linter" = { command = "uv run ruff check --no-fix uvtask tests", description = "Run linter checks using ruff" }
 "static-analysis:types" = { command = "uv run ty check uvtask tests", description = "Run type checks using ty" }
 complexity = { command = ["complexity:visibility", "complexity:enforcement"], description = "Run complexity analysis and enforcement" }
 "complexity:visibility" = { command = ["uv run radon cc uvtask -a -nb", "uv run radon mi uvtask -nb"], description = "Show cyclomatic complexity and maintainability metrics using radon" }
