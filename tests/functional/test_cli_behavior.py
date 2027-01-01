@@ -149,3 +149,16 @@ class TestOutput:
         assert ESC in run_uvtask(temp_dir, "nope", FORCE_COLOR="1").stderr
         assert ESC not in run_uvtask(temp_dir, "nope", FORCE_COLOR="1", NO_COLOR="1").stderr
         assert ESC in run_uvtask(temp_dir, "nope", FORCE_COLOR="1", NO_COLOR="").stderr
+
+
+class TestStartup:
+    def test_running_a_script_does_not_load_slow_modules(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\nnoop = "exit 0"\n')
+        code = (
+            "import sys; sys.argv = ['uvtask', 'noop']\n"
+            "from uvtask.cli import main\n"
+            "try: main()\n"
+            "except SystemExit: print([m for m in ('argparse', 'importlib.metadata') if m in sys.modules])\n"
+        )
+        result = subprocess.run([sys.executable, "-c", code], cwd=temp_dir, capture_output=True, text=True, check=False)
+        assert result.stdout.strip() == "[]", result.stderr

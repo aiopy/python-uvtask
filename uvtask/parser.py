@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import re
 from sys import argv
+from typing import TYPE_CHECKING
 
 from uvtask.colors import preference_manager
 from uvtask.config import VersionLoader
-from uvtask.formatters import CustomArgumentParser, sanitize_terminal_text
 from uvtask.hooks import argv_hook_flag_parser
+from uvtask.text import sanitize_terminal_text
 from uvtask.types import ScriptsMapping
+
+if TYPE_CHECKING:
+    from uvtask.formatters import CustomArgumentParser
 
 COLOR_CHOICES = ("auto", "always", "never")
 _COUNT_FLAGS = re.compile(r"-[qv]+")
@@ -89,6 +93,9 @@ class ArgumentParserBuilder:
         self._version_loader = version_loader
 
     def build_main_parser(self) -> CustomArgumentParser:
+        # argparse is only needed for help, --version and usage errors, never to run a script.
+        from uvtask.formatters import CustomArgumentParser, LazyVersionAction  # noqa: PLC0415
+
         parser = CustomArgumentParser(
             prog="uvtask",
             description="An extremely fast Python task runner.",
@@ -127,8 +134,8 @@ class ArgumentParserBuilder:
         parser.add_argument(
             "-V",
             "--version",
-            action="version",
-            version=f"%(prog)s {self._version_loader.get_package_version()}",
+            action=LazyVersionAction,
+            get_version=self._version_loader.get_package_version,
         )
 
         return parser

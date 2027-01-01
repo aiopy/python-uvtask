@@ -1,22 +1,25 @@
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
+import os
 from tomllib import loads
+from typing import TYPE_CHECKING
 
 from uvtask.types import ScriptsMapping
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 MAX_PYPROJECT_BYTES = 5 * 1024 * 1024
 
 
 class PyProjectReader:
-    def __init__(self, path: Path, max_bytes: int = MAX_PYPROJECT_BYTES):
+    def __init__(self, path: str | Path, max_bytes: int = MAX_PYPROJECT_BYTES):
         self._path = path
         self._max_bytes = max_bytes
         self._cache: dict | None = None
 
     def exists(self) -> bool:
-        return self._path.is_file()
+        return os.path.isfile(self._path)
 
     def read(self) -> dict:
         if self._cache is not None:
@@ -69,9 +72,15 @@ def _require_table(value: object, name: str) -> dict:
     return value
 
 
-def find_project_root(start: Path) -> Path | None:
+def find_project_root(start: str | Path) -> str | None:
     """Return the closest directory, from start upwards, that has a pyproject.toml."""
-    return next((directory for directory in (start, *start.parents) if (directory / "pyproject.toml").is_file()), None)
+    directory = os.fspath(start)
+    while not os.path.isfile(os.path.join(directory, "pyproject.toml")):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+    return directory
 
 
 class RunScriptSectionReader:
@@ -142,13 +151,16 @@ class VersionLoader:
         return data.get("project", {}).get("version", "unknown")
 
     def get_package_version(self) -> str:
+        # importlib.metadata pulls in the email package, so it is only loaded for --version.
+        from importlib.metadata import PackageNotFoundError, version  # noqa: PLC0415
+
         try:
             return version("uvtask")
         except PackageNotFoundError:
             return "unknown"
 
 
-pyproject_reader = PyProjectReader(Path("pyproject.toml"))
+pyproject_reader = PyProjectReader("pyproject.toml")
 
 script_loader = ScriptLoader(
     reader=pyproject_reader,
