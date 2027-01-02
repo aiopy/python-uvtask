@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import signal
 import sys
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from subprocess import DEVNULL, PIPE, Popen, run  # nosec B404
 from threading import Lock, Thread, Timer, current_thread, main_thread
 from typing import IO, NamedTuple
@@ -22,14 +24,6 @@ STOP_TIMEOUT = 10.0
 _STDOUT = 1
 _STDERR = 2
 _LABEL_STYLES = ("teal", "yellow", "green", "magenta", "blue")
-
-
-class _Terminated(BaseException):
-    """A signal that ends uvtask arrived."""
-
-
-def _raise_terminated(number: int, _frame: object) -> None:
-    raise _Terminated(number)
 
 
 def _send_signal(process: Popen[bytes], number: int) -> None:
@@ -204,36 +198,38 @@ class BranchExecutor(CommandExecutor):
         return exit_code or TERMINATED if self.stopped else exit_code
 
 
-def _handled_signals() -> list[signal.Signals]:
-    if current_thread() is not main_thread():
-        return []
-    # The commands are in groups of their own, so closing the terminal does not reach them.
-    names = ("SIGTERM", "SIGHUP")
-    numbers = [getattr(signal, name) for name in names if hasattr(signal, name)]
-    return [number for number in numbers if signal.getsignal(number) == signal.SIG_DFL]
-
-
-def _wait(threads: list[Thread], group: ProcessGroup) -> None:
-    """Wait for the branches. The first signal lets the commands finish, the next one does not."""
-    handled_signals = _handled_signals()
-    for number in handled_signals:
-        signal.signal(number, _raise_terminated)
+@contextmanager
+def _received_signals() -> Generator[deque[int], None, None]:
+    """Collect the signals that end uvtask, instead of ending it while its commands go on."""
+    received: deque[int] = deque()
+    previous = {}
+    if current_thread() is main_thread():
+        # The commands are in groups of their own, so closing the terminal does not reach them.
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            number = getattr(signal, name, None)
+            if number is not None and signal.getsignal(number) in (signal.SIG_DFL, signal.default_int_handler):
+                previous[number] = signal.signal(number, lambda number, _frame: received.append(number))
     try:
-        while True:
-            try:
-                for thread in threads:
-                    while thread.is_alive():
-                        # Windows only notices Ctrl-C between waits.
-                        thread.join(0.1)
-                return
-            except (KeyboardInterrupt, _Terminated) as error:
-                if group.stop_code is not None:
-                    group.kill()
-                    return
-                group.stop(error.args[0] if isinstance(error, _Terminated) else signal.SIGINT)
+        yield received
     finally:
-        for number in handled_signals:
-            signal.signal(number, signal.SIG_DFL)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def _wait(threads: list[Thread], group: ProcessGroup, received: deque[int]) -> None:
+    """Wait for the branches. The first signal lets the commands finish, the next one does not."""
+    while True:
+        # Handlers only run between waits on Windows, so none of them can be long.
+        alive = next((thread for thread in threads if thread.is_alive()), None)
+        if alive is not None:
+            alive.join(0.1)
+        if received and group.stop_code is not None:
+            group.kill()
+            return
+        if received:
+            group.stop(received.popleft())
+        elif alive is None:
+            return
 
 
 def run_branches(
@@ -265,9 +261,11 @@ def run_branches(
 
     threads = [Thread(target=run_one, args=(index,), daemon=True) for index in range(len(labels))]
     sys.stdout.flush()
-    for thread in threads:
-        thread.start()
-    _wait(threads, group)
+    # Before the first command starts, or a signal could leave it running on its own.
+    with _received_signals() as received:
+        for thread in threads:
+            thread.start()
+        _wait(threads, group, received)
     if errors:
         raise errors[0]
     # Without a failure of its own, it was a failure outside of this script that stopped it.

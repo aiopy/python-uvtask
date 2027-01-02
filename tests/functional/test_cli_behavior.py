@@ -409,6 +409,19 @@ class TestParallel:
             assert process.communicate(timeout=20) == ("", "")
             assert process.returncode == code
 
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX signals")
+    @pytest.mark.parametrize(("name", "code"), [("INT", 130), ("TERM", 143)])
+    def test_signal_while_the_commands_start(self, temp_dir: Path, name: str, code: int) -> None:
+        write(temp_dir, f"[tool.run-script]\nall = {{ command = ['kill -{name} $PPID; exec sleep 60', 'exec sleep 60'], parallel = true }}\n")
+        slow_start = (
+            "import threading, time\nstart = threading.Thread.start\n"
+            "def slow(thread): start(thread); time.sleep(0.3)\n"
+            "threading.Thread.start = slow\nfrom uvtask.cli import main\nmain()\n"
+        )
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        result = subprocess.run([sys.executable, "-c", slow_start, "all"], cwd=temp_dir, env=env, capture_output=True, text=True, check=False, timeout=20)
+        assert (result.returncode, result.stderr) == (code, "")
+
     @pytest.mark.skipif(os.name != "posix", reason="Needs yes and head")
     def test_closed_output_stops_the_commands(self, temp_dir: Path) -> None:
         write(temp_dir, "[tool.run-script]\nall = { command = ['yes'], parallel = true }\n")
