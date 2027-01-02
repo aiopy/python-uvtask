@@ -55,7 +55,8 @@ are joined into one command without the comments.
 | A list inside another list, or an entry with `env` or other options | A script of its own, called by its name |
 | `"test --fast"` in a list, to call a task with arguments | `{ cmd = "uv run pytest --fast" }`, the whole command |
 | `$POE_EXTRA_ARGS` | Nothing. Arguments go to the end of every command, also in a list |
-| `envfile`, `uses`, `ignore_fail` | No equivalent. `uv run --env-file` loads `.env` files |
+| `envfile`, `uses` | No equivalent. `uv run --env-file` loads `.env` files |
+| `ignore_fail` outside a parallel script | `"command \|\| true"`. In a [parallel script](parallel.md#when-something-fails) it works as in Poe |
 
 A `script`, `expr`, `switch` or `ref` task is an error until you change it. Other options that uvtask does not know are
 ignored with a warning.
@@ -66,7 +67,6 @@ ignored with a warning.
   expand `${NAME}` or `*`.
 - `shell` runs in `cmd.exe` on Windows, not in Git Bash.
 - `env` values are used as they are, so `"${HOME}/data"` is not expanded.
-- When an entry of a parallel script fails, Poe stops the others. uvtask lets them finish.
 - A script called `pre-commit` or `pre_commit` is a [hook](hooks.md) if there is another one called `commit`.
 - Scripts whose name starts with `_` are listed in the help like the rest.
 

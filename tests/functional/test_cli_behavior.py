@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -297,11 +298,75 @@ class TestParallel:
         assert result.returncode == 0
         assert sorted(result.stdout.splitlines()) == ["a | out a", "b | out b", "c     | out c"]
 
-    def test_a_failure_lets_the_others_finish(self, temp_dir: Path) -> None:
-        scripts = "all = { command = ['bad', 'worse', 'good'], parallel = true }\nbad = ['exit 3', 'echo NO']\nworse = 'exit 4'\ngood = 'echo YES'\n"
+    @pytest.mark.parametrize(("value", "code"), [('"return_non_zero"', 3), ("true", 0), ('"return_zero"', 0)])
+    def test_ignore_fail_lets_the_others_finish(self, temp_dir: Path, value: str, code: int) -> None:
+        scripts = f"all = {{ command = ['bad', 'worse', 'good'], parallel = true, ignore_fail = {value} }}\n"
+        scripts += "bad = ['exit 3', 'echo NO']\nworse = 'exit 4'\ngood = 'echo YES'\n"
         result = run_uvtask(write(temp_dir, f"[tool.run-script]\n{scripts}"), "all")
-        assert (result.returncode, result.stdout) == (3, "good  | YES\n")
+        assert (result.returncode, result.stdout) == (code, "good  | YES\n")
         assert result.stderr.splitlines() == ["error: 'bad' failed with exit code 3: exit 3", "error: 'worse' failed with exit code 4: exit 4"]
+
+    # Counts for as long as it runs. The other one fails when it sees that it started.
+    COUNT = "import pathlib, time\nfor number in range(1200):\n    pathlib.Path('count').write_text(str(number))\n    time.sleep(0.05)\n"
+    FAIL = "import pathlib, sys, time\nwhile not pathlib.Path('count').exists(): time.sleep(0.01)\nsys.exit(3)\n"
+
+    def write_count_and_fail(self, directory: Path, scripts: str) -> Path:
+        (directory / "count.py").write_text(self.COUNT)
+        (directory / "fail.py").write_text(self.FAIL)
+        for name in ("count", "fail"):
+            scripts = scripts.replace(name.upper(), f'"{sys.executable}" {name}.py')
+        return write(directory, f"[tool.run-script]\n{scripts}")
+
+    def assert_count_stopped(self, directory: Path) -> None:
+        count = (directory / "count").read_text()
+        time.sleep(0.5)
+        assert (directory / "count").read_text() == count
+
+    def test_a_failure_stops_the_others_and_what_they_started(self, temp_dir: Path) -> None:
+        scripts = "all = { command = ['slow', 'bad', 'done'], parallel = true }\nslow = ['COUNT && echo NO', 'echo NO']\nbad = 'FAIL'\ndone = 'echo YES'\n"
+        result = run_uvtask(self.write_count_and_fail(temp_dir, scripts), "all")
+        self.assert_count_stopped(temp_dir)
+        assert (result.returncode, result.stdout) == (3, "done | YES\n")
+        assert [line.split(":")[0] for line in result.stderr.splitlines()] == ["error", "warning"]
+        assert "'bad' failed with exit code 3" in result.stderr
+        assert "warning: stopped 'slow' because 'bad' failed" in result.stderr
+
+    def test_a_failure_stops_nested_parallel_scripts(self, temp_dir: Path) -> None:
+        scripts = (
+            "all = { command = ['inner', 'bad'], parallel = true }\nbad = 'FAIL'\n"
+            "inner = { command = ['slow', 'quick'], parallel = true, ignore_fail = true }\nslow = 'COUNT'\nquick = 'exit 5'\n"
+        )
+        result = run_uvtask(self.write_count_and_fail(temp_dir, scripts), "all")
+        self.assert_count_stopped(temp_dir)
+        assert result.returncode == 3
+        assert "warning: stopped 'inner' because 'bad' failed" in result.stderr
+
+    def test_a_failure_in_a_nested_script_stays_there_if_it_is_ignored(self, temp_dir: Path) -> None:
+        scripts = (
+            "all = { command = ['inner', 'good'], parallel = true, ignore_fail = 'return_non_zero' }\n"
+            "good = ['FAIL || echo YES', 'echo END']\n"
+            "inner = { command = ['slow', 'bad'], parallel = true }\nslow = 'COUNT'\nbad = 'FAIL'\n"
+        )
+        result = run_uvtask(self.write_count_and_fail(temp_dir, scripts), "all")
+        self.assert_count_stopped(temp_dir)
+        assert (result.returncode, result.stdout) == (3, "good  | YES\ngood  | END\n")
+        assert "warning: stopped 'slow' because 'bad' failed" in result.stderr
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX signals")
+    def test_a_command_that_does_not_stop_is_killed(self, temp_dir: Path) -> None:
+        self.write_count_and_fail(temp_dir, "all = { command = ['slow', 'FAIL'], parallel = true }\nslow = 'trap \"\" TERM; COUNT'\n")
+        code = "import uvtask.parallel as p; p.STOP_TIMEOUT = 0.3; from uvtask.cli import main; main()"
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        result = subprocess.run([sys.executable, "-c", code, "all"], cwd=temp_dir, env=env, capture_output=True, text=True, check=False, timeout=20)
+        self.assert_count_stopped(temp_dir)
+        assert result.returncode == 3
+
+    def test_ignore_fail_needs_parallel(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\na = { command = "echo RUN", ignore_fail = true }\nb = { parallel = ["a"], ignore_fail = 1 }\n')
+        assert "'ignore_fail' must be" in run_uvtask(temp_dir, "a").stderr
+        write(temp_dir, '[tool.run-script]\na = { command = "echo RUN", ignore_fail = true }\n')
+        result = run_uvtask(temp_dir, "a")
+        assert (result.stdout, result.stderr) == ("RUN\n", "warning: ignoring 'ignore_fail' in script 'a', which is not parallel\n")
 
     def test_env_cwd_quiet_and_verbose(self, temp_dir: Path) -> None:
         show = f"'\"{sys.executable}\" -c \"import os; print(os.path.basename(os.getcwd()), os.getenv(chr(65)))\"'"
@@ -329,7 +394,9 @@ class TestParallel:
         assert "Commands, run in parallel:\n  echo 1\n  echo 2\n" in run_uvtask(temp_dir, "help", "a").stdout
 
     @pytest.mark.skipif(os.name != "posix", reason="POSIX signals")
-    @pytest.mark.parametrize(("number", "to_group", "code"), [(signal.SIGINT, True, 130), (signal.SIGTERM, False, 143)])
+    @pytest.mark.parametrize(
+        ("number", "to_group", "code"), [(signal.SIGINT, True, 130), (signal.SIGTERM, False, 143), (getattr(signal, "SIGHUP", 1), False, 129)]
+    )
     def test_signals_stop_every_command(self, temp_dir: Path, number: signal.Signals, to_group: bool, code: int) -> None:
         scripts = "all = { command = ['a', 'b'], parallel = true }\na = ['echo ready; exec sleep 60', 'echo NO']\nb = 'echo ready; exec sleep 60'\n"
         write(temp_dir, f"[tool.run-script]\n{scripts}")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from tomllib import loads
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from uvtask.types import OptionsMapping, ScriptArgument, ScriptOptions, ScriptsMapping, ShellCommand
 
@@ -57,14 +57,15 @@ class ScriptValueParser:
     # The names after the first one are those of Poe the Poet.
     COMMAND_KEYS: ClassVar[tuple[str, ...]] = ("command", "cmd", "shell", "sequence")
     DESCRIPTION_KEYS: ClassVar[tuple[str, ...]] = ("description", "help")
-    KNOWN_KEYS: ClassVar[tuple[str, ...]] = (*COMMAND_KEYS, *DESCRIPTION_KEYS, "env", "cwd", "parallel", "args")
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = (*COMMAND_KEYS, *DESCRIPTION_KEYS, "env", "cwd", "parallel", "ignore_fail", "args")
     ARGUMENT_KEYS: ClassVar[tuple[str, ...]] = ("default", "description", "choices")
 
     @staticmethod
     def unknown_keys(script_value: object) -> list[str]:
         if not isinstance(script_value, dict):
             return []
-        return [key for key in script_value if key not in ScriptValueParser.KNOWN_KEYS]
+        known = ScriptValueParser.KNOWN_KEYS
+        return [key for key in script_value if key not in known or (key == "ignore_fail" and not script_value.get("parallel"))]
 
     @staticmethod
     def _parse_text(script_name: str, key: str, value: object) -> ShellCommand:
@@ -128,6 +129,17 @@ class ScriptValueParser:
         raise ValueError(f"Invalid script value for '{script_name}': expected a string, a list of strings, or a table")
 
     @staticmethod
+    def _parse_ignore_fail(script_name: str, script_value: dict) -> Literal["return_zero", "return_non_zero"] | None:
+        value = script_value.get("ignore_fail", False)
+        if value is False:
+            return None
+        if value is True or value == "return_zero":
+            return "return_zero"
+        if value == "return_non_zero":
+            return "return_non_zero"
+        raise ValueError(f"Invalid script value for '{script_name}': 'ignore_fail' must be true, false, \"return_zero\" or \"return_non_zero\"")
+
+    @staticmethod
     def parse_options(script_name: str, script_value: object) -> ScriptOptions:
         if not isinstance(script_value, dict):
             return ScriptOptions()
@@ -145,7 +157,9 @@ class ScriptValueParser:
             raise ValueError(f"Invalid script value for '{script_name}': 'parallel' must be true, false or a list")
         if parallel is True and not any(isinstance(script_value.get(key), list) for key in ("command", "sequence")):
             raise ValueError(f"Invalid script value for '{script_name}': 'parallel' needs a list of commands")
-        return ScriptOptions(env, cwd, parallel is not False, ScriptValueParser._parse_arguments(script_name, script_value.get("args", {})))
+        ignore_fail = ScriptValueParser._parse_ignore_fail(script_name, script_value) if parallel is not False else None
+        arguments = ScriptValueParser._parse_arguments(script_name, script_value.get("args", {}))
+        return ScriptOptions(env, cwd, parallel is not False, ignore_fail, arguments)
 
     @staticmethod
     def _parse_arguments(script_name: str, arguments: object) -> dict[str, ScriptArgument]:

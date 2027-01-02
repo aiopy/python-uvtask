@@ -47,6 +47,9 @@ class CommandExecutor:
     commands._join_script_args before they reach this point.
     """
 
+    # Whether the last command ended because another one that ran at the same time failed.
+    stopped = False
+
     def _log(self, text: str) -> None:
         print(text, file=stderr)
 

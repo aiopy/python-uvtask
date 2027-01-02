@@ -81,6 +81,7 @@ class Branch(NamedTuple):
 
 class ParallelRun(NamedTuple):
     branches: list[Branch]
+    ignore_fail: str | None = None
 
 
 Step: TypeAlias = "Command | ScriptRun | ParallelRun"
@@ -172,7 +173,7 @@ class CommandResolver:
             if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
                 raise ValueError(f"'{path[0] if path else entry}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
         if name in options and options[name].parallel:
-            return [ParallelRun(branches)]
+            return [ParallelRun(branches, options[name].ignore_fail)]
         return steps
 
     @staticmethod
@@ -432,15 +433,16 @@ def _shell_exit_code(exit_code: int) -> int:
     return 128 - exit_code if exit_code < 0 else exit_code
 
 
-def _print_failure(command: Command, exit_code: int) -> None:
-    exit_code = _shell_exit_code(exit_code)
-    # Whoever pressed Ctrl-C already knows why it stopped.
-    if exit_code in (0, 130):
-        return
+def _describe_failure(command: Command, exit_code: int) -> str:
     first_line, *more_lines = sanitize_terminal_text(command.source).strip().splitlines() or [""]
     name = color_service.yellow(sanitize_terminal_text(command.path[-1])) if command.path else "command"
     text = f"{first_line} ..." if more_lines else first_line
-    print(f"{color_service.bold_red('error')}: '{name}' failed with exit code {exit_code}: {text}", file=stderr)
+    return f"{color_service.bold_red('error')}: '{name}' failed with exit code {exit_code}: {text}"
+
+
+def _describe_stopped(stopped: list[str], failed: list[str]) -> str:
+    stopped_names, failed_names = (", ".join(f"'{color_service.yellow(sanitize_terminal_text(name))}'" for name in names) for names in (stopped, failed))
+    return f"{color_service.bold_yellow('warning')}: stopped {stopped_names} because {failed_names} failed"
 
 
 class CommandExecutorOrchestrator:
@@ -453,7 +455,8 @@ class CommandExecutorOrchestrator:
         self._verbose = verbose_output or VerboseOutputHandler()
         self._reports_failures = False
         self._options: OptionsMapping = {}
-        self._failures: list[tuple[Command, int]] | None = None
+        # In a parallel script they wait until the end, or the other output would bury them.
+        self._messages: list[str] | None = None
 
     def _run_step(self, step: Step, quiet_count: int, verbose_count: int) -> int:
         if isinstance(step, Command):
@@ -466,30 +469,42 @@ class CommandExecutorOrchestrator:
         return self._run_script(step, quiet_count, verbose_count)
 
     def _report_failure(self, command: Command, exit_code: int) -> None:
-        if self._failures is None:
-            _print_failure(command, exit_code)
+        exit_code = _shell_exit_code(exit_code)
+        # Whoever pressed Ctrl-C already knows why it stopped.
+        if exit_code not in (0, 130) and not self._executor.stopped:
+            self._report(_describe_failure(command, exit_code))
+
+    def _report(self, message: str) -> None:
+        if self._messages is None:
+            print(message, file=stderr)
         else:
-            self._failures.append((command, exit_code))
+            self._messages.append(message)
 
     def _run_parallel(self, step: ParallelRun, quiet_count: int, verbose_count: int) -> int:
         from uvtask.parallel import run_branches  # noqa: PLC0415
 
-        # Kept until the end, or the output of the other branches would bury them.
-        failures: list[list[tuple[Command, int]]] = [[] for _ in step.branches]
+        labels = [branch.label for branch in step.branches]
+        messages: list[list[str]] = [[] for _ in labels]
 
         def run_branch(index: int, executor: CommandExecutor) -> int:
             orchestrator = CommandExecutorOrchestrator(executor, BranchVerboseOutputHandler())
             orchestrator._options = self._options
             orchestrator._reports_failures = self._reports_failures
-            orchestrator._failures = failures[index]
+            orchestrator._messages = messages[index]
             return orchestrator._execute_main_commands(step.branches[index].steps, quiet_count, verbose_count)
 
-        exit_codes, stop_code = run_branches([branch.label for branch in step.branches], run_branch, self._executor)
-        if stop_code is not None:
-            return stop_code
-        for command, exit_code in chain.from_iterable(failures):
-            self._report_failure(command, exit_code)
-        return next((exit_code for exit_code in exit_codes if exit_code != 0), 0)
+        result = run_branches(labels, run_branch, self._executor, stop_on_failure=step.ignore_fail is None)
+        if result.stop_code is not None:
+            return result.stop_code
+        for message in chain.from_iterable(messages):
+            self._report(message)
+        failed = [index for index, exit_code in enumerate(result.exit_codes) if exit_code != 0 and index not in result.stopped]
+        if step.ignore_fail is None and failed and result.stopped and self._reports_failures and quiet_count < 2:
+            self._report(_describe_stopped([labels[index] for index in sorted(result.stopped)], [labels[index] for index in failed]))
+        if step.ignore_fail == "return_zero":
+            failed = []
+            self._executor.stopped = bool(result.stopped)
+        return next((result.exit_codes[index] for index in [*failed, *sorted(result.stopped)]), 0)
 
     def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
         exit_code = self._execute_pre_hooks(script.pre_hooks, quiet_count, verbose_count)

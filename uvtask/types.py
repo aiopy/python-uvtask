@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 ScriptsMapping = Mapping[str, str | list[str]]
 
@@ -22,6 +22,8 @@ class ScriptOptions(NamedTuple):
     env: Mapping[str, str] = {}
     cwd: str | None = None
     parallel: bool = False
+    # What a parallel script does when an entry fails: stop the others if it is None.
+    ignore_fail: Literal["return_zero", "return_non_zero"] | None = None
     args: Mapping[str, ScriptArgument] = {}
     # The same for every script of the project.
     variables: Mapping[str, str] = {}
