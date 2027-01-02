@@ -202,6 +202,25 @@ for a child process cannot silently bypass a guard hook.
 | [Hatch scripts](https://hatch.pypa.io/) | Hatch-managed projects | Tool-agnostic `pyproject.toml` config, works with any uv project |
 | npm / Composer scripts | JS / PHP ecosystems | Same mental model, Python-native |
 
+## Benchmark
+
+Time to run a task that does nothing (`true`), so this is the overhead each tool adds to your own command:
+
+| Tool | Mean |
+|------|-----:|
+| make | 3 ms |
+| just 1.60.0 | 4 ms |
+| **uvtask** | **36 ms** |
+| taskipy 1.14.1 | 57 ms |
+| **uvx uvtask** | **68 ms** |
+| Poe the Poet 0.49.0 | 85 ms |
+| Hatch 1.18.2 (`hatch run`) | 144 ms |
+
+`make` and `just` are native binaries. Starting Python alone takes 15 ms of the other rows.
+
+Measured with [hyperfine](https://github.com/sharkdp/hyperfine) (60 runs, warm cache) and Python 3.13 on a 4-core Linux VM.
+Your numbers will differ, so run it yourself with [benchmarks/run.sh](benchmarks/run.sh), which needs `uv`, `hyperfine` and `make`.
+
 ## Development
 
 Run the development version from a local checkout:

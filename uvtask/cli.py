@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from os import chdir
-from pathlib import Path
+from os import chdir, getcwd
 from sys import exit, stderr
 from tomllib import TOMLDecodeError
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from uvtask.colors import color_service
 from uvtask.commands import (
@@ -16,10 +15,13 @@ from uvtask.commands import (
 )
 from uvtask.config import ScriptLoader, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
 from uvtask.executor import command_executor
-from uvtask.formatters import CustomArgumentParser, sanitize_terminal_text
 from uvtask.hooks import hook_discoverer
 from uvtask.parser import ArgumentParserBuilder, ArgvParser
+from uvtask.text import sanitize_terminal_text
 from uvtask.types import ScriptsMapping
+
+if TYPE_CHECKING:
+    from uvtask.formatters import CustomArgumentParser
 
 
 class CliApplication:
@@ -55,16 +57,18 @@ class CliApplication:
         scripts, script_descriptions = self._load_scripts()
         self._validate_reserved_commands(scripts)
 
-        parser = self._parser_builder.build_main_parser()
-        self._parser_builder.add_subparsers(parser, scripts, script_descriptions)
+        def build_parser() -> CustomArgumentParser:
+            parser = self._parser_builder.build_main_parser()
+            self._parser_builder.add_subparsers(parser, scripts, script_descriptions)
+            return parser
 
         command_name, script_args, quiet_count, verbose_count, no_hooks = self._argv_parser.parse_global_options(scripts)
 
         if not command_name:
-            command_name = self._get_command_from_argparse(parser)
+            command_name = self._get_command_from_argparse(build_parser())
 
         if command_name == "help":
-            self._help_handler.handle_help(script_args[0] if script_args else None, scripts, script_descriptions, parser)
+            self._help_handler.handle_help(script_args[0] if script_args else None, scripts, script_descriptions, build_parser())
 
         self._command_validator.validate_exists(command_name, scripts)
 
@@ -82,9 +86,9 @@ class CliApplication:
 
         self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count)
 
-    def _find_project_root(self, info_option: str | None) -> Path:
+    def _find_project_root(self, info_option: str | None) -> str:
         try:
-            project_root = find_project_root(Path.cwd())
+            project_root = find_project_root(getcwd())
             message = "Error: pyproject.toml not found in current directory or any parent directory!"
         except UntrustedProjectError as error:
             project_root = None

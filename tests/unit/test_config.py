@@ -29,19 +29,19 @@ class TestFindProjectRootOwnership:
     def owner(self, nested: Path, monkeypatch: pytest.MonkeyPatch) -> int:
         """Give the manifest an owner that is not root, also when the tests run as root."""
         owner = os.geteuid() or 1000
-        real_stat, real_lstat = Path.stat, Path.lstat
+        real_stat, real_lstat = os.stat, os.lstat
 
         def with_owner(result: os.stat_result) -> os.stat_result:
             return os.stat_result((*result[:4], owner, *result[5:10]))
 
-        monkeypatch.setattr(Path, "stat", lambda path, **kwargs: with_owner(real_stat(path, **kwargs)))
-        monkeypatch.setattr(Path, "lstat", lambda path: with_owner(real_lstat(path)))
+        monkeypatch.setattr(os, "stat", lambda path, **kwargs: with_owner(real_stat(path, **kwargs)))
+        monkeypatch.setattr(os, "lstat", lambda path, **kwargs: with_owner(real_lstat(path, **kwargs)))
         monkeypatch.delenv("SUDO_UID", raising=False)
         return owner
 
     def test_parent_of_the_same_user_is_used(self, nested: Path, owner: int, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(os, "geteuid", lambda: owner)
-        assert find_project_root(nested) == nested.parent
+        assert find_project_root(nested) == str(nested.parent)
 
     def test_parent_of_another_user_is_rejected(self, nested: Path, owner: int, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
@@ -50,19 +50,19 @@ class TestFindProjectRootOwnership:
 
     def test_start_directory_of_another_user_is_used(self, nested: Path, owner: int, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
-        assert find_project_root(nested.parent) == nested.parent
+        assert find_project_root(nested.parent) == str(nested.parent)
 
     def test_sudo_keeps_the_projects_of_the_original_user(self, nested: Path, owner: int, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(os, "geteuid", lambda: 0)
         with pytest.raises(UntrustedProjectError):
             find_project_root(nested)
         monkeypatch.setenv("SUDO_UID", str(owner))
-        assert find_project_root(nested) == nested.parent
+        assert find_project_root(nested) == str(nested.parent)
 
     def test_link_of_another_user_is_rejected(self, nested: Path, owner: int, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(os, "geteuid", lambda: owner)
-        real_lstat = Path.lstat
-        monkeypatch.setattr(Path, "lstat", lambda path: os.stat_result((*real_lstat(path)[:4], owner + 1, *real_lstat(path)[5:10])))
+        real_lstat = os.lstat
+        monkeypatch.setattr(os, "lstat", lambda path, **kwargs: os.stat_result((*real_lstat(path, **kwargs)[:4], owner + 1, *real_lstat(path, **kwargs)[5:10])))
         with pytest.raises(UntrustedProjectError):
             find_project_root(nested)
 

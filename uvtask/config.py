@@ -1,23 +1,25 @@
 from __future__ import annotations
 
 import os
-from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 from tomllib import loads
+from typing import TYPE_CHECKING
 
 from uvtask.types import ScriptsMapping
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 MAX_PYPROJECT_BYTES = 5 * 1024 * 1024
 
 
 class PyProjectReader:
-    def __init__(self, path: Path, max_bytes: int = MAX_PYPROJECT_BYTES):
+    def __init__(self, path: str | Path, max_bytes: int = MAX_PYPROJECT_BYTES):
         self._path = path
         self._max_bytes = max_bytes
         self._cache: dict | None = None
 
     def exists(self) -> bool:
-        return self._path.is_file()
+        return os.path.isfile(self._path)
 
     def read(self) -> dict:
         if self._cache is not None:
@@ -86,25 +88,27 @@ def _trusted_owners() -> set[int] | None:
     return owners
 
 
-def _has_trusted_owner(path: Path) -> bool:
+def _has_trusted_owner(path: str) -> bool:
     owners = _trusted_owners()
     # lstat covers the link itself: a link to one of our own files can still be someone else's.
-    return owners is None or {path.stat().st_uid, path.lstat().st_uid} <= owners
+    return owners is None or {os.stat(path).st_uid, os.lstat(path).st_uid} <= owners
 
 
-def find_project_root(start: Path) -> Path | None:
+def find_project_root(start: str | Path) -> str | None:
     """Return the closest directory, from start upwards, that has a pyproject.toml.
 
     The user chose the start directory but not its parents. In a shared one such as /tmp,
     anybody can leave a manifest, so a file found there must belong to the user or to root.
     """
-    for directory in (start, *start.parents):
-        manifest = directory / "pyproject.toml"
-        if manifest.is_file():
-            if directory != start and not _has_trusted_owner(manifest):
-                raise UntrustedProjectError(f"{manifest} belongs to another user")
-            return directory
-    return None
+    start = directory = os.fspath(start)
+    while not os.path.isfile(manifest := os.path.join(directory, "pyproject.toml")):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+    if directory != start and not _has_trusted_owner(manifest):
+        raise UntrustedProjectError(f"{manifest} belongs to another user")
+    return directory
 
 
 class RunScriptSectionReader:
@@ -175,13 +179,16 @@ class VersionLoader:
         return data.get("project", {}).get("version", "unknown")
 
     def get_package_version(self) -> str:
+        # importlib.metadata pulls in the email package, so it is only loaded for --version.
+        from importlib.metadata import PackageNotFoundError, version  # noqa: PLC0415
+
         try:
             return version("uvtask")
         except PackageNotFoundError:
             return "unknown"
 
 
-pyproject_reader = PyProjectReader(Path("pyproject.toml"))
+pyproject_reader = PyProjectReader("pyproject.toml")
 
 script_loader = ScriptLoader(
     reader=pyproject_reader,

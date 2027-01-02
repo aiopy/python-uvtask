@@ -3,13 +3,16 @@ from __future__ import annotations
 from shlex import join as shlex_join
 from subprocess import list2cmdline  # nosec B404
 from sys import exit, platform, stderr
-from typing import NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, NamedTuple, TypeAlias
 
 from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
-from uvtask.formatters import CommandMatcher, CustomArgumentParser, sanitize_terminal_text
 from uvtask.hooks import HookDiscoverer, hook_discoverer
+from uvtask.text import CommandMatcher, sanitize_terminal_text
 from uvtask.types import ScriptsMapping
+
+if TYPE_CHECKING:
+    from uvtask.formatters import CustomArgumentParser
 
 MAX_RESOLVED_COMMANDS = 512
 MAX_RESOLUTION_DEPTH = 64
@@ -154,7 +157,7 @@ class HelpCommandHandler:
         help_command_name: str | None,
         scripts: ScriptsMapping,
         script_descriptions: dict[str, str],
-        parser: "CustomArgumentParser",
+        parser: CustomArgumentParser,
     ) -> None:
         if help_command_name:
             self._show_command_help(help_command_name, scripts, script_descriptions)
@@ -227,7 +230,7 @@ class HelpCommandHandler:
         self._print_usage_info(command_name)
         exit(0)
 
-    def _show_general_help(self, parser: "CustomArgumentParser") -> None:
+    def _show_general_help(self, parser: CustomArgumentParser) -> None:
         preference_manager.set_output_stream("stdout")
         original_epilog = parser.epilog
         help_cmd_text = color_service.bold("uvtask help <command>")
