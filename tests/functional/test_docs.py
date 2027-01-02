@@ -29,7 +29,8 @@ def test_examples_are_valid(temp_dir: Path, page: str, block: str) -> None:
     assert not loader.load_unknown_keys()
     for name, script in scripts.items():
         if "\n" not in str(script):
-            CommandBuilder().build_commands(script, [], scripts, name, options=options)
+            required = [f"--{arg}={(*spec.choices, 'x')[0]}" for arg, spec in options[name].args.items() if spec.default is None]
+            CommandBuilder().build_commands(script, required, scripts, name, options=options)
 
 
 def test_there_are_examples() -> None:

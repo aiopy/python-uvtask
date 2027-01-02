@@ -9,7 +9,7 @@ from typing import Any, NoReturn
 
 from uvtask.parser import COLOR_CHOICES, ArgumentParserBuilder
 from uvtask.text import sanitize_terminal_text
-from uvtask.types import ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
 
 # The scripts below ask uvtask for the candidates, one per line, as "value<TAB>description".
 # --complete gets the word at the cursor, and the words before it follow. No candidates means
@@ -107,7 +107,7 @@ class Completer:
     def __init__(self, parser_builder: ArgumentParserBuilder):
         self._parser_builder = parser_builder
 
-    def complete(self, current: str, words: list[str], scripts: ScriptsMapping, descriptions: dict[str, str]) -> list[tuple[str, str]]:
+    def complete(self, current: str, words: list[str], scripts: ScriptsMapping, descriptions: dict[str, str], options: OptionsMapping) -> list[tuple[str, str]]:
         """Return the values that can take the place of the current word, with their descriptions."""
         commands = [
             (name, " ".join(sanitize_terminal_text(descriptions.get(name, "")).split()))
@@ -120,7 +120,9 @@ class Completer:
                 previous = ""
                 continue
             if not word.startswith("-"):
-                return commands if words[index:] == ["help"] else []
+                if words[index:] == ["help"]:
+                    return commands
+                return self._arguments(current, words[index + 1 :], options.get(word, ScriptOptions()))
             previous = word
         if previous == "--color":
             return [(choice, "") for choice in COLOR_CHOICES]
@@ -129,6 +131,17 @@ class Completer:
         if current.startswith("-"):
             return self._options()
         return [*commands, ("help", "Display documentation for a command")]
+
+    @staticmethod
+    def _arguments(current: str, words: list[str], script: ScriptOptions) -> list[tuple[str, str]]:
+        if "--" in words:
+            return []
+        previous = words[-1] if words else ""
+        if previous.startswith("--") and previous[2:] in script.args:
+            return [(choice, "") for choice in script.args[previous[2:]].choices if _can_be_typed(choice)]
+        if not current.startswith("-"):
+            return []
+        return [(f"--{name}", " ".join(sanitize_terminal_text(argument.description).split())) for name, argument in script.args.items()]
 
     def _options(self) -> list[tuple[str, str]]:
         parser = self._parser_builder.build_main_parser()

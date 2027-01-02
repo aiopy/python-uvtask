@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import os
+import re
 from tomllib import loads
 from typing import TYPE_CHECKING, ClassVar
 
-from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptArgument, ScriptOptions, ScriptsMapping
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 MAX_PYPROJECT_BYTES = 5 * 1024 * 1024
+
+# What can stand between braces in a command.
+_PLACEHOLDER_NAME = re.compile(r"[A-Za-z_][\w-]*", re.ASCII)
 
 
 class PyProjectReader:
@@ -39,7 +43,8 @@ class PyProjectReader:
 
 
 class ScriptValueParser:
-    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd", "parallel")
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd", "parallel", "args")
+    ARGUMENT_KEYS: ClassVar[tuple[str, ...]] = ("default", "description", "choices")
 
     @staticmethod
     def unknown_keys(script_value: object) -> list[str]:
@@ -91,7 +96,33 @@ class ScriptValueParser:
             raise ValueError(f"Invalid script value for '{script_name}': 'parallel' must be true or false")
         if parallel and not isinstance(script_value.get("command"), list):
             raise ValueError(f"Invalid script value for '{script_name}': 'parallel' needs a list of commands")
-        return ScriptOptions(env, cwd, parallel)
+        return ScriptOptions(env, cwd, parallel, ScriptValueParser._parse_arguments(script_name, script_value.get("args", {})))
+
+    @staticmethod
+    def _parse_arguments(script_name: str, arguments: object) -> dict[str, ScriptArgument]:
+        if not isinstance(arguments, dict):
+            raise ValueError(f"Invalid script value for '{script_name}': 'args' must be a table")
+        return {name: ScriptValueParser._parse_argument(script_name, name, value) for name, value in arguments.items()}
+
+    @staticmethod
+    def _parse_argument(script_name: str, name: str, value: object) -> ScriptArgument:
+        prefix = f"Invalid script value for '{script_name}': argument '{name}'"
+        if not _PLACEHOLDER_NAME.fullmatch(name):
+            raise ValueError(f"{prefix} must have a name of letters, digits, dashes and underscores")
+        if isinstance(value, str):
+            return ScriptArgument(value)
+        if not isinstance(value, dict):
+            raise ValueError(f"{prefix} must be a default value or a table")
+        if unknown := [key for key in value if key not in ScriptValueParser.ARGUMENT_KEYS]:
+            raise ValueError(f"{prefix} has an unknown key '{unknown[0]}'")
+        default, description, choices = value.get("default"), value.get("description", ""), value.get("choices", [])
+        if not isinstance(default, str | None) or not isinstance(description, str):
+            raise ValueError(f"{prefix} must have strings in 'default' and 'description'")
+        if not isinstance(choices, list) or not all(isinstance(choice, str) for choice in choices):
+            raise ValueError(f"{prefix} must have a list of strings in 'choices'")
+        if choices and default is not None and default not in choices:
+            raise ValueError(f"{prefix} has a default that is not one of its choices")
+        return ScriptArgument(default, description, tuple(choices))
 
 
 def _require_table(value: object, name: str) -> dict:
@@ -200,7 +231,19 @@ class ScriptLoader:
         return self._section_reader.get_run_script_section(tool_section)
 
     def load_options(self) -> OptionsMapping:
-        return {name: self._parser.parse_options(name, value) for name, value in self._run_script_section().items()}
+        variables = self._load_variables()
+        return {name: self._parser.parse_options(name, value)._replace(variables=variables) for name, value in self._run_script_section().items()}
+
+    def _load_variables(self) -> dict[str, str]:
+        tool_section = _require_table(self._reader.read().get("tool", {}), "tool")
+        uvtask_section = _require_table(tool_section.get("uvtask", {}), "tool.uvtask")
+        variables = _require_table(uvtask_section.get("vars", {}), "tool.uvtask.vars")
+        for name, value in variables.items():
+            if not _PLACEHOLDER_NAME.fullmatch(name):
+                raise ValueError(f"'{name}' in tool.uvtask.vars must have a name of letters, digits, dashes and underscores")
+            if not isinstance(value, str):
+                raise ValueError(f"'{name}' in tool.uvtask.vars must be a string")
+        return variables
 
     def load_unknown_keys(self) -> dict[str, list[str]]:
         """Return the keys that each script sets and uvtask does not know."""

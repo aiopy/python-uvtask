@@ -17,8 +17,8 @@ what you need.
 | Parallel | Yes | Yes | No | No | Yes | Yes |
 | Hooks by name | Yes | No | Yes | No | No | No |
 | `env` and `cwd` per script | Yes | Yes | Only `cwd` | `env` per environment | Yes | In the shell |
-| Named arguments | No | Yes | No | No | Yes | No |
-| Templates or variables | No | Yes | Yes | Yes | Yes | Yes |
+| Named arguments | Yes | Yes | No | No | Yes | No |
+| Templates or variables | Yes | Yes | Yes | Yes | Yes | Yes |
 
 [^1]: And mslex on Windows.
 
@@ -28,9 +28,9 @@ Checked in January 2027 against the documentation of each project. If something 
 ## When to pick each one
 
 - **uvtask**: you use uv and want what `npm run` gives you, with nothing to install or learn.
-- **[Poe the Poet](https://poethepoet.natn.io/)**: you want named and typed arguments, tasks that call Python functions,
+- **[Poe the Poet](https://poethepoet.natn.io/)**: you want typed or positional arguments, tasks that call Python functions,
   `.env` files or a graph of dependencies.
-- **[taskipy](https://github.com/taskipy/taskipy)**: you already use it and need its variables.
+- **[taskipy](https://github.com/taskipy/taskipy)**: you already use it and it does what you need.
 - **[Hatch](https://hatch.pypa.io/)**: Hatch already manages your environments.
 - **[just](https://just.systems/)**: your project is not only Python and everyone can install a binary.
 - **make**: you build files from other files.

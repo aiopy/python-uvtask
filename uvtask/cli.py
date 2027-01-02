@@ -13,7 +13,6 @@ from uvtask.commands import (
     CommandValidator,
     HelpCommandHandler,
     Step,
-    UnsupportedArgumentError,
     script_names,
 )
 from uvtask.config import ScriptLoader, ScriptValueParser, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
@@ -21,7 +20,7 @@ from uvtask.executor import command_executor
 from uvtask.hooks import hook_discoverer
 from uvtask.parser import ArgumentParserBuilder, ArgvParser
 from uvtask.text import CommandMatcher, sanitize_terminal_text
-from uvtask.types import OptionsMapping, ScriptsMapping
+from uvtask.types import ArgumentError, OptionsMapping, ScriptsMapping
 
 if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
@@ -86,8 +85,8 @@ class CliApplication:
         pre_hooks, post_hooks = ([], []) if no_hooks else hook_discoverer.discover(command_name, scripts)
 
         main_commands = self._build_commands(script, script_args, scripts, command_name, not no_hooks, options)
-        pre_steps = self._build_hooks(pre_hooks, scripts, command_name, options)
-        post_steps = self._build_hooks(post_hooks, scripts, command_name, options)
+        pre_steps = self._build_hooks(pre_hooks, script_args, scripts, command_name, options)
+        post_steps = self._build_hooks(post_hooks, script_args, scripts, command_name, options)
         if quiet_count < 2:
             self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
@@ -99,14 +98,16 @@ class CliApplication:
 
         scripts: ScriptsMapping = {}
         descriptions: dict[str, str] = {}
+        options: OptionsMapping = {}
         try:
             project_root = find_project_root(getcwd())
             if project_root is not None:
                 chdir(project_root)
                 scripts, descriptions = self._script_loader.load_scripts_with_descriptions()
+                options = self._script_loader.load_options()
         except (OSError, UntrustedProjectError, ValueError):
             pass  # Running a command reports it. Here it would end up in the middle of the prompt.
-        print_candidates(Completer(self._parser_builder).complete(current, words, scripts, descriptions))
+        print_candidates(Completer(self._parser_builder).complete(current, words, scripts, descriptions, options))
 
     def _find_project_root(self, info_option: str | None) -> str:
         try:
@@ -143,15 +144,21 @@ class CliApplication:
             return self._command_builder.build_commands(script, script_args, scripts, command_name, with_hooks, options)
         except ValueError as error:
             self._exit_with_config_error(error)
-        except UnsupportedArgumentError as error:
-            print(f"{color_service.bold_red('error')}: {error}", file=stderr)
-            exit(1)
+        except ArgumentError as error:
+            self._exit_with_argument_error(error)
 
-    def _build_hooks(self, hooks: list[str], scripts: ScriptsMapping, command_name: str, options: OptionsMapping) -> list[Step]:
+    def _build_hooks(self, hooks: list[str], script_args: list[str], scripts: ScriptsMapping, command_name: str, options: OptionsMapping) -> list[Step]:
         try:
-            return self._command_builder.build_hooks(hooks, scripts, command_name, options)
+            return self._command_builder.build_hooks(hooks, scripts, command_name, options, script_args)
         except ValueError as error:
             self._exit_with_config_error(error)
+        except ArgumentError as error:
+            self._exit_with_argument_error(error)
+
+    @staticmethod
+    def _exit_with_argument_error(error: ArgumentError) -> NoReturn:
+        print(f"{color_service.bold_red('error')}: {sanitize_terminal_text(str(error))}", file=stderr)
+        exit(1)
 
     def _warn_unknown_keys(self, names: Collection[str] | None = None) -> None:
         """Report ignored keys, which are often typos, in the given scripts or in all of them."""

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import chain
 from shlex import join as shlex_join
 from sys import exit, platform, stderr
@@ -11,13 +11,15 @@ from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
 from uvtask.hooks import HookDiscoverer, hook_discoverer
 from uvtask.text import CommandMatcher, sanitize_terminal_text
-from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
+from uvtask.types import ArgumentError, OptionsMapping, ScriptOptions, ScriptsMapping
 
 if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
 
 MAX_RESOLVED_COMMANDS = 512
 MAX_RESOLUTION_DEPTH = 64
+
+_NO_OPTIONS = ScriptOptions()
 
 
 class CommandValidator:
@@ -120,6 +122,17 @@ def _append_args(command: str, script_args: str) -> str:
     return f"{command.strip()} {script_args}".strip()
 
 
+def _bind_arguments(
+    script_name: str, script_args: Sequence[str], options: OptionsMapping, inherited: Mapping[str, str]
+) -> tuple[Mapping[str, str], Sequence[str]]:
+    declared = options.get(script_name, _NO_OPTIONS).args
+    if not declared:
+        return {}, script_args
+    from uvtask.template import bind_arguments  # noqa: PLC0415
+
+    return bind_arguments(script_name, declared, script_args, inherited)
+
+
 class CommandResolver:
     def __init__(self, discoverer: HookDiscoverer | None = None):
         self._discoverer = discoverer or hook_discoverer
@@ -129,15 +142,20 @@ class CommandResolver:
         script: str | list[str],
         all_scripts: ScriptsMapping,
         path: list[str],
-        script_args: str = "",
+        script_args: Sequence[str] = (),
         with_hooks: bool = True,
         options: OptionsMapping | None = None,
+        values: Mapping[str, str] | None = None,
     ) -> list[Step]:
+        """Return the steps of a script, where values holds the named arguments of those that lead to it."""
         if not isinstance(script, str | list):
             raise ValueError(f"Invalid script format: expected a string or a list of strings, got {script!r}")
 
         options = options or {}
         name = path[-1] if path else ""
+        own_values, script_args = _bind_arguments(name, script_args, options, values or {})
+        values = {**(values or {}), **own_values}
+        forwarded = _join_script_args(script_args)
         branches: list[Branch] = []
         steps: list[Step] = []
         for position, entry in enumerate([script] if isinstance(script, str) else script, start=1):
@@ -145,10 +163,10 @@ class CommandResolver:
             runs_own_program = isinstance(script, str) and name == entry
             entry_steps: list[Step]
             if entry in all_scripts and not runs_own_program:
-                entry_steps = self._resolve_reference(entry, all_scripts, path, script_args, with_hooks, options)
+                entry_steps = self._resolve_reference(entry, all_scripts, path, script_args, with_hooks, options, values)
                 branches.append(Branch(entry, entry_steps))
             else:
-                entry_steps = [self._build_command(entry, path, script_args)]
+                entry_steps = [self._build_command(entry, path, forwarded, options.get(name, _NO_OPTIONS).variables, own_values)]
                 branches.append(Branch(f"{name}:{position}", entry_steps))
             steps.extend(entry_steps)
             if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
@@ -158,19 +176,24 @@ class CommandResolver:
         return steps
 
     @staticmethod
-    def _build_command(entry: str, path: list[str], script_args: str) -> Command:
+    def _build_command(entry: str, path: list[str], forwarded: str, variables: Mapping[str, str], values: Mapping[str, str]) -> Command:
         if platform == "win32" and "\n" in entry.strip():
             raise ValueError(f"'{path[-1] if path else entry}' has a multiline command, and cmd.exe runs only its first line; use a list of commands instead")
-        return Command(_append_args(entry, script_args), entry, path)
+        if not variables and not values:
+            return Command(_append_args(entry, forwarded), entry, path)
+        from uvtask.template import render  # noqa: PLC0415
+
+        return Command(render(entry, variables, values, forwarded), entry, path)
 
     def _resolve_reference(
         self,
         name: str,
         all_scripts: ScriptsMapping,
         path: list[str],
-        script_args: str,
+        script_args: Sequence[str],
         with_hooks: bool,
         options: OptionsMapping,
+        values: Mapping[str, str],
     ) -> list[Step]:
         if name in path:
             raise ValueError(f"Circular reference detected: {' -> '.join(path)} -> {name}")
@@ -181,24 +204,37 @@ class CommandResolver:
             raise ValueError(f"'{name}' is nested more than {MAX_RESOLUTION_DEPTH} references deep")
 
         child_path = [*path, name]
-        commands = self.resolve(all_scripts[name], all_scripts, child_path, script_args, with_hooks, options)
+        commands = self.resolve(all_scripts[name], all_scripts, child_path, script_args, with_hooks, options, values)
         pre_hooks, post_hooks = self._discoverer.discover(name, all_scripts) if with_hooks else ([], [])
         if not pre_hooks and not post_hooks:
             return commands
         return [
             ScriptRun(
-                self.resolve_hooks(pre_hooks, all_scripts, child_path, options),
+                self.resolve_hooks(pre_hooks, all_scripts, child_path, options, script_args, values),
                 commands,
-                self.resolve_hooks(post_hooks, all_scripts, child_path, options),
+                self.resolve_hooks(post_hooks, all_scripts, child_path, options, script_args, values),
             )
         ]
 
-    def resolve_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, path: list[str], options: OptionsMapping | None = None) -> list[Step]:
-        # Hooks never receive the forwarded arguments.
-        return [step for hook in hooks for step in self.resolve(all_scripts[hook], all_scripts, [*path, hook], options=options)]
+    def resolve_hooks(
+        self,
+        hooks: list[str],
+        all_scripts: ScriptsMapping,
+        path: list[str],
+        options: OptionsMapping | None = None,
+        script_args: Sequence[str] = (),
+        values: Mapping[str, str] | None = None,
+    ) -> list[Step]:
+        """Return the steps of the hooks of the last script in path, which got the given arguments."""
+        if not hooks:
+            return []
+        options = options or {}
+        # Hooks never receive the forwarded arguments, only the named ones that they declare too.
+        values = {**(values or {}), **_bind_arguments(path[-1], script_args, options, values or {})[0]}
+        return [step for hook in hooks for step in self.resolve(all_scripts[hook], all_scripts, [*path, hook], options=options, values=values)]
 
 
-class UnsupportedArgumentError(Exception):
+class UnsupportedArgumentError(ArgumentError):
     """A forwarded argument cannot be passed on by the platform's shell."""
 
 
@@ -207,22 +243,28 @@ class UnsupportedArgumentError(Exception):
 _NEEDS_CMD_QUOTES = re.compile(r"[^\w./:\\=@+,-]", re.ASCII)
 
 
-def _quote_for_cmd(arg: str) -> str:
+def escape_for_cmd(arg: str, before_quote: bool = True) -> str:
+    """Return the text that stands for the argument between double quotes."""
     if "\n" in arg or "\r" in arg:
         raise UnsupportedArgumentError("arguments with line breaks are not supported on Windows, because cmd.exe stops reading at the first one")
-    if arg and not _NEEDS_CMD_QUOTES.search(arg):
-        return arg
     # A doubled quote is a literal one for the program and keeps cmd.exe inside the quotes.
     arg = re.sub(r'(\\*)"', r'\1\1""', arg)
-    arg = re.sub(r"(\\+)$", r"\1\1", arg)
+    if before_quote:
+        arg = re.sub(r"(\\+)$", r"\1\1", arg)
     # Variables expand inside quotes too. "%cd:~,%" is an empty substring, so this leaves a
     # single percent sign that is not followed by a variable name.
-    return '"' + arg.replace("%", "%%cd:~,%") + '"'
+    return arg.replace("%", "%%cd:~,%")
 
 
-def _join_script_args(script_args: list[str]) -> str:
+def quote_for_cmd(arg: str) -> str:
+    if arg and not _NEEDS_CMD_QUOTES.search(arg):
+        return arg
+    return f'"{escape_for_cmd(arg)}"'
+
+
+def _join_script_args(script_args: Sequence[str]) -> str:
     if platform == "win32":
-        return " ".join(_quote_for_cmd(arg) for arg in script_args)
+        return " ".join(quote_for_cmd(arg) for arg in script_args)
     return shlex_join(script_args)
 
 
@@ -240,10 +282,17 @@ class CommandBuilder:
         options: OptionsMapping | None = None,
     ) -> list[Step]:
         path = [command_name] if command_name is not None else []
-        return self._resolver.resolve(script, all_scripts or {}, path, _join_script_args(script_args), with_hooks, options)
+        return self._resolver.resolve(script, all_scripts or {}, path, script_args, with_hooks, options)
 
-    def build_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, command_name: str, options: OptionsMapping | None = None) -> list[Step]:
-        return self._resolver.resolve_hooks(hooks, all_scripts, [command_name], options)
+    def build_hooks(
+        self,
+        hooks: list[str],
+        all_scripts: ScriptsMapping,
+        command_name: str,
+        options: OptionsMapping | None = None,
+        script_args: Sequence[str] = (),
+    ) -> list[Step]:
+        return self._resolver.resolve_hooks(hooks, all_scripts, [command_name], options, script_args)
 
 
 class HelpCommandHandler:
@@ -318,6 +367,31 @@ class HelpCommandHandler:
                 print(f"  {line}")
         print()
 
+    @staticmethod
+    def _expand_variables(commands: str | list[str], script: ScriptOptions) -> str | list[str]:
+        """Show what would run, since a variable can hold any part of a command."""
+        if not script.variables:
+            return commands
+        from uvtask.template import expand_variables  # noqa: PLC0415
+
+        if isinstance(commands, str):
+            return expand_variables(commands, script.variables, script.args)
+        return [expand_variables(command, script.variables, script.args) for command in commands]
+
+    @staticmethod
+    def _print_arguments(script: ScriptOptions) -> None:
+        if not script.args:
+            return
+        print(color_service.bold_green("Arguments:"))
+        width = max(map(len, script.args))
+        for name, argument in script.args.items():
+            details = ["required" if argument.default is None else f"default: {argument.default}"]
+            if argument.choices:
+                details.append(f"possible values: {', '.join(argument.choices)}")
+            text = f"{argument.description} [{'; '.join(details)}]".strip()
+            print(f"  {color_service.bold_teal(f'--{name}')}{' ' * (width - len(name))}  {' '.join(sanitize_terminal_text(text).split())}")
+        print()
+
     def _print_usage_info(self, command_name: str) -> None:
         command_name = sanitize_terminal_text(command_name)
         command_cmd = color_service.bold_teal(command_name) if preference_manager.supports_color() else command_name
@@ -336,7 +410,9 @@ class HelpCommandHandler:
         preference_manager.set_output_stream("stdout")
         self._print_description_or_example(command_name, scripts, script_descriptions)
         print()
-        self._print_commands(scripts[command_name], command_name in options and options[command_name].parallel)
+        script = options.get(command_name, _NO_OPTIONS)
+        self._print_commands(self._expand_variables(scripts[command_name], script), script.parallel)
+        self._print_arguments(script)
         self._print_usage_info(command_name)
         exit(0)
 

@@ -1,6 +1,6 @@
 ---
 title: Configuration reference
-description: "Reference of every uvtask key in pyproject.toml: command, description, env, cwd and parallel, with types, defaults and validation rules."
+description: "Reference of every uvtask key in pyproject.toml: command, description, args, env, cwd, parallel and vars, with types, defaults and validation rules."
 ---
 
 # Configuration reference
@@ -11,6 +11,7 @@ description: "Reference of every uvtask key in pyproject.toml: command, descript
 |-------|-----|
 | `[tool.run-script]` | The usual place |
 | `[tool.uvtask.run-script]` | The same, under the name of the tool |
+| `[tool.uvtask.vars]` | [Variables](variables.md), for the scripts of either table |
 
 If both exist, uvtask reads only `[tool.uvtask.run-script]`.
 
@@ -27,16 +28,31 @@ table = { command = ["string", "list"], description = "With options", parallel =
 |-----|------|---------|-------------|
 | `command` | string or list of strings | required | What to run. An entry of a list that is the name of a script runs that script |
 | `description` | string | none | Shown in the help and in tab completion |
+| `args` | table | `{}` | [Named arguments](#arguments) |
 | `env` | table of strings | `{}` | [Environment variables](environment.md), used as they are |
 | `cwd` | string | the directory of `pyproject.toml` | [Working directory](environment.md#cwd), relative to that one |
 | `parallel` | boolean | `false` | [Run the entries at the same time](parallel.md). Needs a list in `command` |
 
 A key that uvtask does not know is ignored with a warning.
 
+## Arguments
+
+Each entry of `args` is a [named argument](arguments.md#named-arguments). It is a string with the default value, or a
+table:
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `default` | string | none | The value when it is not given. Without it, the argument is required |
+| `description` | string | none | Shown in the help and in tab completion |
+| `choices` | list of strings | any value | The only values that are accepted |
+
+Here a key that uvtask does not know is an error.
+
 ## Names
 
 - `help` is reserved.
 - A name with a colon, a space or a dot needs quotes in TOML: `"db:migrate"`.
+- Arguments and variables are made of letters, digits, `_` and `-`, and do not start with a digit or a dash.
 - `pre-NAME`, `post-NAME`, `preNAME` and `postNAME` are [hooks](hooks.md) if a script called `NAME` exists.
 
 ## Errors

@@ -17,7 +17,7 @@ The syntax is the same on every platform, unlike `NAME=value command`, which doe
 ## `env`
 
 - Values are strings: write `PORT = "8000"`, not `PORT = 8000`.
-- They are used as they are. `"$HOME/data"` is not expanded.
+- They are used as they are. `"$HOME/data"` is not expanded, and neither are [variables](variables.md).
 - They win over a variable that is already set.
 
 uvtask does not load `.env` files, but uv does:
