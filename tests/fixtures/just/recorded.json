@@ -1,0 +1,1569 @@
+{
+ "dump": {
+  "assignments": {
+   "TOKEN": {
+    "eager": false,
+    "export": true,
+    "name": "TOKEN",
+    "private": false,
+    "value": "to ken"
+   },
+   "both": {
+    "eager": false,
+    "export": false,
+    "name": "both",
+    "private": false,
+    "value": [
+     "concatenate",
+     [
+      "variable",
+      "version"
+     ],
+     "-beta"
+    ]
+   },
+   "flags": {
+    "eager": false,
+    "export": false,
+    "name": "flags",
+    "private": false,
+    "value": "-x -y"
+   },
+   "here": {
+    "eager": false,
+    "export": false,
+    "name": "here",
+    "private": false,
+    "value": [
+     "call",
+     "justfile_directory"
+    ]
+   },
+   "missing": {
+    "eager": false,
+    "export": false,
+    "name": "missing",
+    "private": false,
+    "value": [
+     "call",
+     "env",
+     "UVTASK_TEST_MISSING",
+     "a default"
+    ]
+   },
+   "mode": {
+    "eager": false,
+    "export": false,
+    "name": "mode",
+    "private": false,
+    "value": [
+     "if",
+     [
+      "==",
+      [
+       "variable",
+       "version"
+      ],
+      "1.0"
+     ],
+     "one",
+     "two"
+    ]
+   },
+   "print": {
+    "eager": false,
+    "export": false,
+    "name": "print",
+    "private": false,
+    "value": "P"
+   },
+   "version": {
+    "eager": false,
+    "export": false,
+    "name": "version",
+    "private": false,
+    "value": "1.0"
+   },
+   "words": {
+    "eager": false,
+    "export": false,
+    "name": "words",
+    "private": false,
+    "value": [
+     "evaluate",
+     "echo abc def"
+    ]
+   }
+  },
+  "first": "simple",
+  "doc": null,
+  "groups": [],
+  "module_path": "",
+  "modules": {},
+  "aliases": {
+   "d": {
+    "attributes": [],
+    "name": "d",
+    "target": "defaults"
+   }
+  },
+  "recipes": {
+   "asks": {
+    "attributes": [],
+    "body": [],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "danger",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "asks",
+    "parameters": [],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "asks",
+    "shebang": false
+   },
+   "both-ways": {
+    "attributes": [
+     "parallel"
+    ],
+    "body": [],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "echo",
+      "star": null
+     },
+     {
+      "arguments": [],
+      "recipe": "help",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "both-ways",
+    "parameters": [],
+    "priors": 2,
+    "private": false,
+    "quiet": false,
+    "namepath": "both-ways",
+    "shebang": false
+   },
+   "brace": {
+    "attributes": [],
+    "body": [
+     [
+      "echo '{target}' ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "brace",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "brace",
+    "shebang": false
+   },
+   "braces": {
+    "attributes": [],
+    "body": [
+     [
+      "echo 1 2 | awk '{print $2}'"
+     ],
+     [
+      "echo 1 | awk '{print}'"
+     ],
+     [
+      "echo {{{{version}}"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "braces",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "braces",
+    "shebang": false
+   },
+   "calls": {
+    "attributes": [],
+    "body": [
+     [
+      "just echo"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "calls",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "calls",
+    "shebang": false
+   },
+   "code": {
+    "attributes": [],
+    "body": [
+     [
+      "#!/usr/bin/env python3"
+     ],
+     [
+      "values = {\"version\": \"",
+      [
+       [
+        "variable",
+        "version"
+       ]
+      ],
+      "\"}"
+     ],
+     [
+      "print(f'{values}', \"a\\\\b\")"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "code",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "code",
+    "shebang": true
+   },
+   "conditional": {
+    "attributes": [],
+    "body": [
+     [
+      "echo ",
+      [
+       [
+        "if",
+        [
+         "==",
+         [
+          "variable",
+          "target"
+         ],
+         "a"
+        ],
+        "b",
+        "c"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "conditional",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "conditional",
+    "shebang": false
+   },
+   "d2": {
+    "attributes": [],
+    "body": [],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "defaults",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "d2",
+    "parameters": [],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "d2",
+    "shebang": false
+   },
+   "danger": {
+    "attributes": [
+     {
+      "confirm": null
+     }
+    ],
+    "body": [
+     [
+      "echo danger"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "danger",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "danger",
+    "shebang": false
+   },
+   "default": {
+    "attributes": [],
+    "body": [
+     [
+      "@just --list"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "default",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "default",
+    "shebang": false
+   },
+   "defaults": {
+    "attributes": [],
+    "body": [
+     [
+      "echo ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      " \"",
+      [
+       [
+        "variable",
+        "other"
+       ]
+      ],
+      "\" '",
+      [
+       [
+        "variable",
+        "other"
+       ]
+      ],
+      "'"
+     ]
+    ],
+    "dependencies": [
+     {
+      "arguments": [
+       "fixed"
+      ],
+      "recipe": "required",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "defaults",
+    "parameters": [
+     {
+      "default": "all",
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     },
+     {
+      "default": "x y",
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "other",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "defaults",
+    "shebang": false
+   },
+   "echo": {
+    "attributes": [],
+    "body": [
+     [
+      "basename \"$PWD\" | sed 's/^.*test.*$/root/'"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "echo",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "echo",
+    "shebang": false
+   },
+   "elsewhere": {
+    "attributes": [
+     {
+      "working-directory": "sub"
+     }
+    ],
+    "body": [
+     [
+      "basename \"$PWD\""
+     ]
+    ],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "echo",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "elsewhere",
+    "parameters": [],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "elsewhere",
+    "shebang": false
+   },
+   "empty": {
+    "attributes": [],
+    "body": [
+     [
+      "printf '[%s]' x ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "empty",
+    "parameters": [
+     {
+      "default": "",
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "empty",
+    "shebang": false
+   },
+   "exported": {
+    "attributes": [],
+    "body": [
+     [
+      "sh -c 'echo \"$name\"'"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "exported",
+    "parameters": [
+     {
+      "default": null,
+      "export": true,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "name",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "exported",
+    "shebang": false
+   },
+   "fails": {
+    "attributes": [],
+    "body": [
+     [
+      "false"
+     ],
+     [
+      "echo never"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "fails",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "fails",
+    "shebang": false
+   },
+   "fallback": {
+    "attributes": [],
+    "body": [
+     [
+      "printf '[%s]' ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "fallback",
+    "parameters": [
+     {
+      "default": "p q",
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "plus",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "fallback",
+    "shebang": false
+   },
+   "help": {
+    "attributes": [],
+    "body": [
+     [
+      "echo helps"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "help",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "help",
+    "shebang": false
+   },
+   "middle": {
+    "attributes": [],
+    "body": [
+     [
+      "printf '[%s]' ",
+      [
+       [
+        "variable",
+        "name"
+       ]
+      ],
+      " ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ],
+      " \"",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ],
+      "\" '<",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ],
+      ">'"
+     ],
+     [
+      "echo after"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "middle",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "name",
+      "pattern": null,
+      "short": null,
+      "value": null
+     },
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "star",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "middle",
+    "shebang": false
+   },
+   "numbered": {
+    "attributes": [
+     "positional-arguments"
+    ],
+    "body": [
+     [
+      "printf '[%s]' \"$1\" $2"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "numbered",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "first",
+      "pattern": null,
+      "short": null,
+      "value": null
+     },
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "second",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "numbered",
+    "shebang": false
+   },
+   "passes": {
+    "attributes": [],
+    "body": [
+     [
+      "echo ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [
+     {
+      "arguments": [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      "recipe": "required",
+      "star": null
+     },
+     {
+      "arguments": [
+       [
+        "variable",
+        "version"
+       ],
+       "z"
+      ],
+      "recipe": "defaults",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "passes",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "passes",
+    "shebang": false
+   },
+   "positional": {
+    "attributes": [
+     "positional-arguments"
+    ],
+    "body": [
+     [
+      "printf '[%s]' \"$@\""
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "positional",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "star",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "positional",
+    "shebang": false
+   },
+   "pre-echo": {
+    "attributes": [],
+    "body": [
+     [
+      "echo not a hook"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "pre-echo",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "pre-echo",
+    "shebang": false
+   },
+   "quoted": {
+    "attributes": [],
+    "body": [
+     [
+      "printf '[%s]' ",
+      [
+       [
+        "call",
+        "quote",
+        [
+         "variable",
+         "value"
+        ]
+       ]
+      ],
+      " ",
+      [
+       [
+        "call",
+        "quote",
+        [
+         "variable",
+         "flags"
+        ]
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "quoted",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "value",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "quoted",
+    "shebang": false
+   },
+   "required": {
+    "attributes": [],
+    "body": [
+     [
+      "echo ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      " \"",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      "\" '",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      "' ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ],
+      ".txt"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "required",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "required",
+    "shebang": false
+   },
+   "rest": {
+    "attributes": [],
+    "body": [
+     [
+      "echo first"
+     ],
+     [
+      "printf '[%s]' ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "simple",
+      "star": null
+     }
+    ],
+    "doc": "Dependencies do not get the arguments",
+    "name": "rest",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "star",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "rest",
+    "shebang": false
+   },
+   "ruby": {
+    "attributes": [],
+    "body": [
+     [
+      "#!/usr/bin/env ruby"
+     ],
+     [
+      "puts 1"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "ruby",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "ruby",
+    "shebang": true
+   },
+   "script": {
+    "attributes": [],
+    "body": [
+     [
+      "#!/usr/bin/env bash"
+     ],
+     [
+      "set -euo pipefail"
+     ],
+     [
+      "# Don't count this quote"
+     ],
+     [
+      "list=(1 2 3)"
+     ],
+     [
+      "if [[ \"",
+      [
+       [
+        "variable",
+        "name"
+       ]
+      ],
+      "\" == foo* ]]; then echo \"it's ",
+      [
+       [
+        "variable",
+        "name"
+       ]
+      ],
+      " ",
+      [
+       [
+        "variable",
+        "words"
+       ]
+      ],
+      "\"; fi"
+     ],
+     [
+      "echo ${list[1]} '",
+      [
+       [
+        "variable",
+        "name"
+       ]
+      ],
+      "'"
+     ],
+     [
+      "for item in ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ],
+      "; do echo \"$item\"; done"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "script",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "name",
+      "pattern": null,
+      "short": null,
+      "value": null
+     },
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "star",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "script",
+    "shebang": true
+   },
+   "several": {
+    "attributes": [],
+    "body": [
+     [
+      "printf '[%s]' x ",
+      [
+       [
+        "variable",
+        "args"
+       ]
+      ],
+      " end"
+     ]
+    ],
+    "dependencies": [],
+    "doc": null,
+    "name": "several",
+    "parameters": [
+     {
+      "default": "-v -x",
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "args",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "several",
+    "shebang": false
+   },
+   "shares": {
+    "attributes": [],
+    "body": [
+     [
+      "echo ",
+      [
+       [
+        "variable",
+        "target"
+       ]
+      ]
+     ]
+    ],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "d2",
+      "star": null
+     }
+    ],
+    "doc": "Has an argument with the name of one of defaults, which must not get its value",
+    "name": "shares",
+    "parameters": [
+     {
+      "default": null,
+      "export": false,
+      "flag": false,
+      "help": null,
+      "kind": "singular",
+      "long": null,
+      "max": null,
+      "min": null,
+      "multiple": false,
+      "name": "target",
+      "pattern": null,
+      "short": null,
+      "value": null
+     }
+    ],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "shares",
+    "shebang": false
+   },
+   "shares2": {
+    "attributes": [],
+    "body": [],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "echo",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "shares2",
+    "parameters": [],
+    "priors": 1,
+    "private": false,
+    "quiet": false,
+    "namepath": "shares2",
+    "shebang": false
+   },
+   "simple": {
+    "attributes": [],
+    "body": [
+     [
+      "@echo ",
+      [
+       [
+        "variable",
+        "version"
+       ]
+      ],
+      " ",
+      [
+       [
+        "variable",
+        "flags"
+       ]
+      ],
+      " \"",
+      [
+       [
+        "variable",
+        "both"
+       ]
+      ],
+      "\" '",
+      [
+       [
+        "variable",
+        "mode"
+       ]
+      ],
+      "' \"$TOKEN\""
+     ],
+     [
+      "# Not a command"
+     ],
+     [
+      "-false"
+     ],
+     [
+      "echo ",
+      [
+       [
+        "variable",
+        "words"
+       ]
+      ],
+      " \"",
+      [
+       [
+        "variable",
+        "words"
+       ]
+      ],
+      "\" '",
+      [
+       [
+        "variable",
+        "words"
+       ]
+      ],
+      "' \"",
+      [
+       [
+        "variable",
+        "missing"
+       ]
+      ],
+      "\""
+     ],
+     [
+      "test -f ",
+      [
+       [
+        "variable",
+        "here"
+       ]
+      ],
+      "/justfile"
+     ],
+     [
+      "echo a && \\"
+     ],
+     [
+      "    echo b"
+     ]
+    ],
+    "dependencies": [],
+    "doc": "Starts with text and variables",
+    "name": "simple",
+    "parameters": [],
+    "priors": 0,
+    "private": false,
+    "quiet": false,
+    "namepath": "simple",
+    "shebang": false
+   },
+   "twice": {
+    "attributes": [],
+    "body": [],
+    "dependencies": [
+     {
+      "arguments": [],
+      "recipe": "echo",
+      "star": null
+     },
+     {
+      "arguments": [],
+      "recipe": "d2",
+      "star": null
+     },
+     {
+      "arguments": [],
+      "recipe": "shares2",
+      "star": null
+     }
+    ],
+    "doc": null,
+    "name": "twice",
+    "parameters": [],
+    "priors": 3,
+    "private": false,
+    "quiet": false,
+    "namepath": "twice",
+    "shebang": false
+   }
+  },
+  "settings": {
+   "allow_duplicate_recipes": false,
+   "allow_duplicate_variables": false,
+   "default_list": false,
+   "default_script": false,
+   "dotenv_command": [],
+   "dotenv_filename": null,
+   "dotenv_load": false,
+   "dotenv_override": false,
+   "dotenv_path": null,
+   "dotenv_required": false,
+   "dry_run": "all",
+   "export": false,
+   "fallback": false,
+   "guards": false,
+   "ignore_comments": false,
+   "indentation": null,
+   "lazy": false,
+   "lists": false,
+   "no_cd": false,
+   "no_exit_message": false,
+   "positional_arguments": false,
+   "quiet": false,
+   "shell": null,
+   "tempdir": null,
+   "unstable": false,
+   "windows_powershell": false,
+   "windows_shell": null,
+   "working_directory": null
+  },
+  "source": null,
+  "unexports": [],
+  "warnings": []
+ },
+ "outputs": {
+  "simple": [
+   "1.0 -x -y 1.0-beta one to ken\nabc def abc def abc def a default\na\nb\n",
+   true
+  ],
+  "required 'a  b'": [
+   "a b a  b a  b a b.txt\n",
+   true
+  ],
+  "required": [
+   "",
+   false
+  ],
+  "required '$(echo x); echo y'": [
+   "x\ny x; echo y $(echo x); echo y x\ny.txt\n",
+   true
+  ],
+  "defaults": [
+   "fixed fixed fixed fixed.txt\nall x y x y\n",
+   true
+  ],
+  "defaults a 'b  c'": [
+   "fixed fixed fixed fixed.txt\na b  c b  c\n",
+   true
+  ],
+  "d a": [
+   "fixed fixed fixed fixed.txt\na x y x y\n",
+   true
+  ],
+  "empty": [
+   "[x]",
+   true
+  ],
+  "empty 'a b'": [
+   "[x][a][b]",
+   true
+  ],
+  "several": [
+   "[x][-v][-x][end]",
+   true
+  ],
+  "several a": [
+   "[x][a][end]",
+   true
+  ],
+  "rest": [
+   "1.0 -x -y 1.0-beta one to ken\nabc def abc def abc def a default\na\nb\nfirst\n[]",
+   true
+  ],
+  "rest a -b": [
+   "1.0 -x -y 1.0-beta one to ken\nabc def abc def abc def a default\na\nb\nfirst\n[a][-b]",
+   true
+  ],
+  "middle n": [
+   "[n][][<>]after\n",
+   true
+  ],
+  "middle n a b": [
+   "[n][a][b][a b][<a b>]after\n",
+   true
+  ],
+  "fallback": [
+   "[p][q]",
+   true
+  ],
+  "fallback a b": [
+   "[a][b]",
+   true
+  ],
+  "passes a": [
+   "a a a a.txt\na\nfixed fixed fixed fixed.txt\n1.0 z z\n",
+   true
+  ],
+  "shares a": [
+   "fixed fixed fixed fixed.txt\nall x y x y\na\n",
+   true
+  ],
+  "exported 'a b'": [
+   "a b\n",
+   true
+  ],
+  "script foo a b": [
+   "it's foo abc def\n2 foo\na\nb\n",
+   true
+  ],
+  "script bar": [
+   "2 bar\n",
+   true
+  ],
+  "code": [
+   "{'version': '1.0'} a\\b\n",
+   true
+  ],
+  "braces": [
+   "2\n1\n{{version}}\n",
+   true
+  ],
+  "positional a 'b c'": [
+   "[a][b c]",
+   true
+  ],
+  "numbered a b": [
+   "[a][b]",
+   true
+  ],
+  "elsewhere": [
+   "root\nsub\n",
+   true
+  ],
+  "calls": [
+   "root\n",
+   true
+  ],
+  "echo": [
+   "root\n",
+   true
+  ],
+  "fails": [
+   "",
+   false
+  ],
+  "help": [
+   "helps\n",
+   true
+  ],
+  "pre-echo": [
+   "not a hook\n",
+   true
+  ],
+  "quoted 'a  b$x'": [
+   "[a  b$x][-x -y]",
+   true
+  ],
+  "twice": [
+   "root\nfixed fixed fixed fixed.txt\nall x y x y\n",
+   true
+  ]
+ }
+}

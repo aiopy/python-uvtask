@@ -68,7 +68,7 @@ def _opens_sh_context(text: str, i: int, state: str) -> bool:
     return text[i] in "'(" or (text[i] == "#" and (i == 0 or text[i - 1] in " \t\n;&|("))
 
 
-def _sh_contexts(text: str) -> list[str]:
+def sh_contexts(text: str) -> list[str]:
     """Return the innermost open quote, substitution or comment at each character, as sh reads it."""
     contexts: list[str] = []
     stack = [""]
@@ -99,7 +99,7 @@ class _ShRenderer:
     """
 
     def __init__(self, text: str):
-        self._contexts = _sh_contexts(text)
+        self._contexts = sh_contexts(text)
         self._names: dict[str, str] = {}
 
     def value(self, value: str, start: int, _end: int) -> str:

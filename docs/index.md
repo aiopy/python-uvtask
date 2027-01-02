@@ -53,5 +53,5 @@ and call it with `uv run`. If you want those features in the task runner itself,
 
 - [Get started](getting-started.md) in two minutes.
 - [Write scripts](scripts.md): every format with examples.
-- [Migrate](migration.md) from Poe the Poet, taskipy, npm, Composer or make.
+- [Migrate](migration.md) from just, Poe the Poet, taskipy, npm, Composer or make.
 - [Set up your AI coding agent](ai-agents.md), or give it [llms.txt](https://aiopy.github.io/python-uvtask/llms.txt).

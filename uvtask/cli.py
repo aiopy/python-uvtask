@@ -6,7 +6,7 @@ from sys import argv, exit, stderr
 from tomllib import TOMLDecodeError
 from typing import TYPE_CHECKING, NoReturn
 
-from uvtask.colors import color_service
+from uvtask.colors import color_service, preference_manager
 from uvtask.commands import (
     CommandBuilder,
     CommandExecutorOrchestrator,
@@ -55,6 +55,9 @@ class CliApplication:
         project_root = self._find_project_root(info_option)
         # Scripts are written relative to the project, so they run from its root.
         chdir(project_root)
+        if info_option == "migrate":
+            self._migrate()
+            return
 
         scripts, script_descriptions, options = self._load_scripts()
         self._validate_reserved_commands(scripts)
@@ -91,6 +94,22 @@ class CliApplication:
             self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
         self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count, options)
+
+    def _migrate(self) -> None:
+        from uvtask.migration import MigrationError, migrate  # noqa: PLC0415
+
+        parser = self._parser_builder.build_main_parser()
+        args = parser.parse_args()
+        if args.migrate is None:
+            parser.error("argument --write: needs --migrate")
+        preference_manager.set_preference_from_string(args.color)
+        try:
+            migrate(args.migrate, args.write)
+        except MigrationError as error:
+            print(f"{color_service.bold_red('error')}: {sanitize_terminal_text(str(error))}", file=stderr)
+            exit(1)
+        except (OSError, ValueError) as error:
+            self._exit_with_config_error(error)
 
     def complete(self, current: str, words: list[str]) -> None:
         """Print what can be typed in place of the current word, given the words before it."""

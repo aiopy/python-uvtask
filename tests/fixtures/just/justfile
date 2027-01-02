@@ -1,0 +1,132 @@
+version := "1.0"
+flags := "-x -y"
+both := version + "-beta"
+words := `echo abc def`
+missing := env("UVTASK_TEST_MISSING", "a default")
+mode := if version == "1.0" { "one" } else { "two" }
+here := justfile_directory()
+print := "P"
+export TOKEN := "to ken"
+
+# Starts with text and variables
+simple:
+    @echo {{version}} {{flags}} "{{both}}" '{{mode}}' "$TOKEN"
+    # Not a command
+    -false
+    echo {{words}} "{{words}}" '{{words}}' "{{missing}}"
+    test -f {{here}}/justfile
+    echo a && \
+        echo b
+
+required target:
+    echo {{target}} "{{target}}" '{{target}}' {{target}}.txt
+
+defaults target="all" other="x y": (required "fixed")
+    echo {{target}} "{{other}}" '{{other}}'
+
+alias d := defaults
+
+empty args="":
+    printf '[%s]' x {{args}}
+
+several args="-v -x":
+    printf '[%s]' x {{args}} end
+
+# Dependencies do not get the arguments
+rest *args: simple
+    echo first
+    printf '[%s]' {{args}}
+
+middle name *args:
+    printf '[%s]' {{name}} {{args}} "{{args}}" '<{{args}}>'
+    echo after
+
+fallback +args="p q":
+    printf '[%s]' {{args}}
+
+passes target: (required target) && (defaults version "z")
+    echo {{target}}
+
+# Has an argument with the name of one of defaults, which must not get its value
+shares target: d2
+    echo {{target}}
+
+d2: defaults
+
+exported $name:
+    sh -c 'echo "$name"'
+
+script name *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Don't count this quote
+    list=(1 2 3)
+    if [[ "{{name}}" == foo* ]]; then echo "it's {{name}} {{words}}"; fi
+    echo ${list[1]} '{{name}}'
+    for item in {{args}}; do echo "$item"; done
+
+code:
+    #!/usr/bin/env python3
+    values = {"version": "{{version}}"}
+    print(f'{values}', "a\\b")
+
+braces:
+    echo 1 2 | awk '{print $2}'
+    echo 1 | awk '{print}'
+    echo {{{{version}}
+
+[positional-arguments]
+positional *args:
+    printf '[%s]' "$@"
+
+[positional-arguments]
+numbered first second:
+    printf '[%s]' "$1" $2
+
+[working-directory: "sub"]
+elsewhere: echo
+    basename "$PWD"
+
+calls:
+    just echo
+
+echo:
+    basename "$PWD" | sed 's/^.*test.*$/root/'
+
+fails:
+    false
+    echo never
+
+help:
+    echo helps
+
+pre-echo:
+    echo not a hook
+
+quoted value:
+    printf '[%s]' {{quote(value)}} {{quote(flags)}}
+
+asks: danger
+
+[confirm]
+danger:
+    echo danger
+
+conditional target:
+    echo {{ if target == "a" { "b" } else { "c" } }}
+
+brace target:
+    echo '{target}' {{target}}
+
+ruby:
+    #!/usr/bin/env ruby
+    puts 1
+
+[parallel]
+both-ways: echo help
+
+twice: echo d2 shares2
+shares2: echo
+
+default:
+    @just --list

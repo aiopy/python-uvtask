@@ -41,6 +41,7 @@ uvx uvtask check
 - **Hooks.** `pre-test` and `post-test` run around `test`. The npm style, `pretest`, works too.
 - **Cross-platform.** `env` and `cwd` per script, without shell syntax. Tested on Linux, macOS and Windows.
 - **Clear errors.** It names the script that failed, suggests the command you meant and warns about misspelled keys.
+- **Easy to move to.** `uvtask --migrate just` turns a justfile into scripts.
 - **At home in your terminal.** Help that looks like uv's, and tab completion for Bash, Zsh, Fish and PowerShell.
 
 ## Quick start

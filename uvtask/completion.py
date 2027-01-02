@@ -7,7 +7,7 @@ import sys
 from io import TextIOWrapper
 from typing import Any, NoReturn
 
-from uvtask.parser import COLOR_CHOICES, ArgumentParserBuilder
+from uvtask.parser import COLOR_CHOICES, MIGRATION_TOOLS, ArgumentParserBuilder
 from uvtask.text import sanitize_terminal_text
 from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
 
@@ -116,7 +116,7 @@ class Completer:
         ]
         previous = ""
         for index, word in enumerate(words):
-            if previous in ("--color", "--completion"):
+            if previous in ("--color", "--completion", "--migrate"):
                 previous = ""
                 continue
             if not word.startswith("-"):
@@ -124,10 +124,9 @@ class Completer:
                     return commands
                 return self._arguments(current, words[index + 1 :], options.get(word, ScriptOptions()))
             previous = word
-        if previous == "--color":
-            return [(choice, "") for choice in COLOR_CHOICES]
-        if previous == "--completion":
-            return [(shell, "") for shell in SHELL_SCRIPTS]
+        choices = {"--color": COLOR_CHOICES, "--completion": SHELL_SCRIPTS, "--migrate": MIGRATION_TOOLS}
+        if previous in choices:
+            return [(choice, "") for choice in choices[previous]]
         if current.startswith("-"):
             return self._options()
         return [*commands, ("help", "Display documentation for a command")]
