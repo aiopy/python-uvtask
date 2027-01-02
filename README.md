@@ -82,6 +82,9 @@ echo 'Done!'
 """
 ```
 
+Multiline commands need a Unix shell. On Windows, `cmd.exe` would run only their first line, so `uvtask` stops with
+an error. Use a list of commands there.
+
 `uvtask` uses the closest `pyproject.toml`, starting in the current directory and going up through its parents.
 Scripts run from the directory that holds it. On Linux and macOS, a file found in a parent directory must belong
 to you or to root.
@@ -143,7 +146,8 @@ uvx uvtask test -k integration -x
 uvx uvtask celery-call example -k '{"kwarg": "value"}'
 ```
 
-Values with spaces and JSON are quoted correctly for the shell on both Unix and Windows.
+Values with spaces and JSON are quoted correctly for the shell on both Unix and Windows, also for `.cmd` programs such
+as `npm`. On Windows, arguments cannot contain line breaks.
 
 ### Namespaced commands
 
@@ -177,9 +181,9 @@ treat `npm run`.
 
 Everything else is treated as untrusted:
 
-- **Forwarded arguments** are quoted before reaching the shell — `shlex.join` on Unix, and
-  `list2cmdline` plus caret-escaping of `cmd.exe` metacharacters on Windows — so a value like
-  `foo&whoami` is passed through as data rather than run as a second command.
+- **Forwarded arguments** are quoted before reaching the shell — `shlex.join` on Unix, and double quotes that hold
+  in both `cmd.exe` and `.cmd` programs on Windows — so a value like `foo&whoami` is passed through as data rather
+  than run as a second command.
 - **Script names and descriptions** are stripped of terminal control and bidirectional characters before display,
   so a manifest cannot rewrite what you see in `--help` or `uvtask help <command>`.
 - **Malformed scripts are rejected** rather than coerced. A table without a `command` key, a

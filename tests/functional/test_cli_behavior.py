@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -67,10 +68,54 @@ class TestCommandSelection:
 
 
 class TestForwardedArguments:
+    @pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe has no multiline commands, see TestWindows")
     def test_arguments_stay_on_the_last_line_of_a_multiline_script(self, temp_dir: Path) -> None:
         write(temp_dir, '[tool.run-script]\ndeploy = """\necho first\necho last\n"""\n')
         result = run_uvtask(temp_dir, "deploy", "echo", "INJECTED")
         assert result.stdout.splitlines() == ["first", "last echo INJECTED"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe only")
+class TestWindows:
+    ARGS = (
+        "plain",
+        "two words",
+        "",
+        "R&D",
+        "x|y",
+        "a>b.out",
+        "a^b",
+        "(x)",
+        "hi!",
+        "50%",
+        "%OS%",
+        'say "hi"',
+        '"R&D',
+        'a" & "b',
+        "C:\\my dir\\",
+        '{"a": "b&c"}',
+    )
+
+    @pytest.mark.parametrize("program", [f'"{sys.executable}" show.py', "show.cmd"])
+    def test_arguments_arrive_unchanged(self, temp_dir: Path, program: str) -> None:
+        (temp_dir / "show.py").write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        (temp_dir / "show.cmd").write_text(f'@"{sys.executable}" show.py %*\n')
+        write(temp_dir, f"[tool.run-script]\nshow = '{program}'\n")
+        for args in (*((arg,) for arg in self.ARGS), self.ARGS):
+            result = run_uvtask(temp_dir, "show", *args)
+            assert (result.returncode, result.stderr) == (0, ""), args
+            assert json.loads(result.stdout) == list(args)
+
+    def test_line_breaks_in_an_argument_are_an_error(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, DEPLOY), "deploy", "a\nb")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert "line breaks are not supported on Windows" in result.stderr
+
+    def test_multiline_script_is_an_error(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\ndeploy = """\necho first\necho last\n"""\n')
+        result = run_uvtask(temp_dir, "deploy")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert "'deploy' has a multiline command" in result.stderr
 
 
 class TestReferencesAndHooks:
@@ -204,10 +249,13 @@ class TestStartup:
         write(temp_dir, '[tool.run-script]\nnoop = "exit 0"\n')
         code = (
             "import os, sys; sys.argv = ['uvtask', 'noop']\n"
-            "slow = ('argparse', 'importlib.metadata', 'subprocess')\n"
-            "os.execv = lambda *args: sys.exit(print([m for m in slow if m in sys.modules]))\n"
+            "slow = ['argparse', 'importlib.metadata', *(['subprocess'] if os.name == 'posix' else [])]\n"
+            "report = lambda *args: sys.exit(print([m for m in slow if m in sys.modules]))\n"
+            "os.execv = report\n"
             "from uvtask.cli import main\n"
-            "main()\n"
+            "try: main()\n"
+            "except SystemExit:\n"
+            "    if os.name != 'posix': report()\n"
         )
         result = subprocess.run([sys.executable, "-c", code], cwd=temp_dir, capture_output=True, text=True, check=False)
         assert result.stdout.strip() == "[]", result.stderr

@@ -1,4 +1,3 @@
-from subprocess import list2cmdline
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,6 +8,7 @@ from uvtask.commands import (
     CommandExecutorOrchestrator,
     CommandValidator,
     HelpCommandHandler,
+    UnsupportedArgumentError,
     VerboseOutputHandler,
     _join_script_args,
     _quote_for_cmd,
@@ -95,44 +95,39 @@ class TestCommandBuilder:
         assert commands == [f"echo {_join_script_args(script_args)}"]
 
 
-def _strip_carets(text: str) -> str:
-    result = []
-    index = 0
-    while index < len(text):
-        if text[index] == "^" and index + 1 < len(text):
-            index += 1
-        result.append(text[index])
-        index += 1
-    return "".join(result)
-
-
 class TestCmdQuoting:
     @pytest.mark.parametrize(
         ("arg", "expected"),
         [
             ("plain", "plain"),
-            ("foo&whoami", "foo^&whoami"),
-            ("a|b", "a^|b"),
-            ("a>out", "a^>out"),
-            ("%USERPROFILE%", "^%USERPROFILE^%"),
-            ("x^y", "x^^y"),
-            ("a(b)", "a^(b^)"),
+            ("--path=C:\\dir\\", "--path=C:\\dir\\"),
+            ("", '""'),
+            ("two words", '"two words"'),
+            ("R&D", '"R&D"'),
+            ("x^y", '"x^y"'),
+            ("%OS%", '"%%cd:~,%OS%%cd:~,%"'),
+            ('say "hi"', '"say ""hi"""'),
+            ("C:\\my dir\\", '"C:\\my dir\\\\"'),
+            ('end\\"', '"end\\\\"""'),
         ],
     )
-    def test_metacharacters_are_escaped(self, arg: str, expected: str) -> None:
+    def test_special_characters_are_quoted(self, arg: str, expected: str) -> None:
         assert _quote_for_cmd(arg) == expected
 
-    def test_arg_with_spaces_is_quoted_and_escaped(self) -> None:
-        # list2cmdline supplies the quotes the child needs; the carets stop cmd.exe from
-        # acting on the metacharacter before the child ever sees it.
-        assert _quote_for_cmd("hello & world") == '^"hello ^& world^"'
+    @pytest.mark.parametrize("arg", ["a\nb", "a\rb"])
+    def test_line_breaks_are_rejected(self, arg: str) -> None:
+        with pytest.raises(UnsupportedArgumentError, match="line breaks"):
+            _quote_for_cmd(arg)
 
-    @pytest.mark.parametrize("char", list('^&|<>()"%!'))
-    def test_every_metacharacter_is_escaped_reversibly(self, char: str) -> None:
-        arg = f"a{char}b"
-        quoted = _quote_for_cmd(arg)
-        assert f"^{char}" in quoted
-        assert _strip_carets(quoted) == list2cmdline([arg])
+
+class TestMultilineOnWindows:
+    def test_multiline_command_is_rejected(self) -> None:
+        with patch("uvtask.commands.platform", "win32"), pytest.raises(ValueError, match="'deploy' has a multiline command"):
+            CommandBuilder().build_commands("\necho a\necho b\n", [], {}, "deploy")
+
+    def test_surrounding_newlines_are_fine(self) -> None:
+        with patch("uvtask.commands.platform", "win32"):
+            assert CommandBuilder().build_commands("\necho a\n", ["x y"], {}, "deploy") == ['echo a "x y"']
 
 
 class TestCommandValidator:

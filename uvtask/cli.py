@@ -12,6 +12,7 @@ from uvtask.commands import (
     CommandValidator,
     HelpCommandHandler,
     Step,
+    UnsupportedArgumentError,
 )
 from uvtask.config import ScriptLoader, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
 from uvtask.executor import command_executor
@@ -120,6 +121,9 @@ class CliApplication:
             return self._command_builder.build_commands(script, script_args, scripts, command_name, with_hooks)
         except ValueError as error:
             self._exit_with_config_error(error)
+        except UnsupportedArgumentError as error:
+            print(f"{color_service.bold_red('error')}: {error}", file=stderr)
+            exit(1)
 
     @staticmethod
     def _exit_with_config_error(error: Exception) -> NoReturn:
