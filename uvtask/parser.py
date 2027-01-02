@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from sys import argv
 from typing import TYPE_CHECKING
 
@@ -14,9 +13,12 @@ if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
 
 COLOR_CHOICES = ("auto", "always", "never")
-_COUNT_FLAGS = re.compile(r"-[qv]+")
-_HELP_FLAGS = re.compile(r"-[qv]*h|--help")
-_VERSION_FLAGS = re.compile(r"-[qv]*V|--version")
+
+
+def _is_short_flags(arg: str, last: str = "") -> bool:
+    """Whether arg is a group of -q and -v flags that ends with the given letter, such as -qvh."""
+    flags = arg[1:].removesuffix(last)
+    return arg.startswith("-") and arg.endswith(last) and len(arg) > 1 and not flags.strip("qv")
 
 
 class ArgvParser:
@@ -31,9 +33,9 @@ class ArgvParser:
                 skip_next = False
             elif arg == "--color":
                 skip_next = True
-            elif _HELP_FLAGS.fullmatch(arg):
+            elif arg == "--help" or _is_short_flags(arg, "h"):
                 return "help"
-            elif _VERSION_FLAGS.fullmatch(arg):
+            elif arg == "--version" or _is_short_flags(arg, "V"):
                 return "version"
             elif not arg.startswith("-"):
                 return None
@@ -45,7 +47,7 @@ class ArgvParser:
             return 1, 0
         if arg == "--verbose":
             return 0, 1
-        if _COUNT_FLAGS.fullmatch(arg):
+        if _is_short_flags(arg):
             return arg.count("q"), arg.count("v")
         return 0, 0
 

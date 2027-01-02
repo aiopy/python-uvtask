@@ -151,14 +151,63 @@ class TestOutput:
         assert ESC in run_uvtask(temp_dir, "nope", FORCE_COLOR="1", NO_COLOR="").stderr
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows cannot replace the process")
+class TestLastCommand:
+    def run_pid(self, directory: Path, scripts: str, *args: str) -> bool:
+        """Whether the command ran in the process that was started as uvtask."""
+        write(directory, f"[tool.run-script]\n{scripts}")
+        code = f"import os, sys; print(os.getpid(), flush=True); os.execv(sys.executable, [sys.executable, '-m', 'uvtask', *{list(args)!r}])"
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        result = subprocess.run([sys.executable, "-c", code], cwd=directory, env=env, capture_output=True, text=True, check=True)
+        parent, *_, child = result.stdout.split()
+        return parent == child
+
+    def test_takes_over_the_process(self, temp_dir: Path) -> None:
+        assert self.run_pid(temp_dir, "pre-pid = 'echo pre'\npid = ['echo first', 'echo $$']\n", "pid")
+
+    @pytest.mark.parametrize("args", [["-v", "pid"], ["-q", "-v", "pid"]])
+    def test_verbose_waits_for_the_command(self, temp_dir: Path, args: list[str]) -> None:
+        write(temp_dir, "[tool.run-script]\npid = 'exit 3'\n")
+        result = run_uvtask(temp_dir, *args)
+        assert result.returncode == 3
+        assert "Final exit code: 3" in result.stderr
+
+    def test_post_hook_still_runs(self, temp_dir: Path) -> None:
+        write(temp_dir, "[tool.run-script]\na = 'echo main; exit 3'\npost-a = 'echo post'\n")
+        result = run_uvtask(temp_dir, "a")
+        assert (result.returncode, result.stdout.split()) == (3, ["main", "post"])
+
+    def test_hooks_of_a_referenced_script_still_run(self, temp_dir: Path) -> None:
+        write(temp_dir, "[tool.run-script]\nall = ['a']\na = 'echo main'\npost-a = 'echo post'\n")
+        assert run_uvtask(temp_dir, "all").stdout.split() == ["main", "post"]
+
+    def test_broken_pipe_stops_the_command(self, temp_dir: Path) -> None:
+        write(temp_dir, "[tool.run-script]\na = 'yes | head -n 1'\n")
+        result = run_uvtask(temp_dir, "a")
+        assert (result.stdout, result.stderr) == ("y\n", "")
+
+    def test_other_descriptors_are_not_inherited(self, temp_dir: Path) -> None:
+        write(temp_dir, "[tool.run-script]\na = '(echo leak >&9) 2>/dev/null || echo closed'\n")
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        command = ["/bin/sh", "-c", 'exec 9>leaked; exec "$0" -m uvtask a', sys.executable]
+        result = subprocess.run(command, cwd=temp_dir, env=env, capture_output=True, text=True, check=True)
+        assert result.stdout == "closed\n"
+
+    @pytest.mark.parametrize("options", [[], ["-q"]])
+    def test_killed_command_reports_its_signal(self, temp_dir: Path, options: list[str]) -> None:
+        write(temp_dir, "[tool.run-script]\na = 'kill -9 $$'\n")
+        assert run_uvtask(temp_dir, *options, "a").returncode in (-9, 128 + 9)
+
+
 class TestStartup:
     def test_running_a_script_does_not_load_slow_modules(self, temp_dir: Path) -> None:
         write(temp_dir, '[tool.run-script]\nnoop = "exit 0"\n')
         code = (
-            "import sys; sys.argv = ['uvtask', 'noop']\n"
+            "import os, sys; sys.argv = ['uvtask', 'noop']\n"
+            "slow = ('argparse', 'importlib.metadata', 'subprocess')\n"
+            "os.execv = lambda *args: sys.exit(print([m for m in slow if m in sys.modules]))\n"
             "from uvtask.cli import main\n"
-            "try: main()\n"
-            "except SystemExit: print([m for m in ('argparse', 'importlib.metadata') if m in sys.modules])\n"
+            "main()\n"
         )
         result = subprocess.run([sys.executable, "-c", code], cwd=temp_dir, capture_output=True, text=True, check=False)
         assert result.stdout.strip() == "[]", result.stderr
