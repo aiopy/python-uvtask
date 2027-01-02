@@ -201,6 +201,46 @@ class TestUnknownKeys:
         assert run_uvtask(write(temp_dir, self.SCRIPTS), "-qq", "all").stderr == ""
 
 
+class TestEnvAndCwd:
+    SHOW = f"'\"{sys.executable}\" -c \"import os; print(os.path.basename(os.getcwd()), os.getenv(chr(65)), os.getenv(chr(66)))\"'"
+
+    def show(self, directory: Path, scripts: str, *args: str, **env: str) -> list[str]:
+        for name in ("one", "two"):
+            (directory / name).mkdir()
+        result = run_uvtask(write(directory, f"[tool.run-script]\n{scripts.replace('SHOW', self.SHOW)}"), *args, **env)
+        assert (result.returncode, result.stderr) == (0, "")
+        return result.stdout.splitlines()
+
+    @pytest.mark.parametrize("options", [[], ["-q", "--no-hooks"]])
+    def test_apply_to_the_command(self, temp_dir: Path, options: list[str]) -> None:
+        lines = self.show(temp_dir, 'a = { command = SHOW, env = { A = "$B x" }, cwd = "one" }\n', *options, "a", A="outside", B="kept")
+        assert lines == ([] if "-q" in options else ["one $B x kept"])
+
+    def test_reach_hooks_and_referenced_scripts_that_set_no_other(self, temp_dir: Path) -> None:
+        scripts = (
+            'all = { command = ["a", "b"], env = { A = "all", B = "all" }, cwd = "one" }\n'
+            "a = SHOW\n"
+            'b = { command = [SHOW], env = { A = "b" }, cwd = "two" }\n'
+            "pre-b = SHOW\n"
+            'post-b = { command = SHOW, env = { B = "post" } }\n'
+        )
+        assert self.show(temp_dir, scripts, "all") == ["one all all", "two b all", "two b all", "two b post"]
+
+    def test_do_not_leak_into_the_next_command(self, temp_dir: Path) -> None:
+        scripts = 'all = ["a", "b"]\na = { command = SHOW, env = { A = "a" }, cwd = "one" }\nb = SHOW\n'
+        assert self.show(temp_dir, scripts, "all") == ["one a None", f"{temp_dir.name} None None"]
+
+    def test_missing_directory(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, '[tool.run-script]\na = { command = "echo RUN", cwd = "nope" }\n'), "a")
+        assert (result.returncode, result.stdout, result.stderr) == (1, "", "error: 'nope' is not a directory\n")
+
+    @pytest.mark.parametrize("option", ['env = "A=1"', "env = { A = 1 }", 'env = { "A=B" = "1" }', "cwd = 1", 'cwd = ""'])
+    def test_wrong_values_are_config_errors(self, temp_dir: Path, option: str) -> None:
+        result = run_uvtask(write(temp_dir, f'[tool.run-script]\na = {{ command = "echo RUN", {option} }}\n'), "a")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert "Invalid script value for 'a'" in result.stderr
+
+
 class TestFailureMessages:
     def test_names_the_script_that_failed(self, temp_dir: Path) -> None:
         write(temp_dir, '[tool.run-script]\nlint = "exit 3"\ncheck = ["lint", "echo END"]\n')

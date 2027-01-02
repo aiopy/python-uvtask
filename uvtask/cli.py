@@ -21,7 +21,7 @@ from uvtask.executor import command_executor
 from uvtask.hooks import hook_discoverer
 from uvtask.parser import ArgumentParserBuilder, ArgvParser
 from uvtask.text import CommandMatcher, sanitize_terminal_text
-from uvtask.types import ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptsMapping
 
 if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
@@ -57,7 +57,7 @@ class CliApplication:
         # Scripts are written relative to the project, so they run from its root.
         chdir(project_root)
 
-        scripts, script_descriptions = self._load_scripts()
+        scripts, script_descriptions, options = self._load_scripts()
         self._validate_reserved_commands(scripts)
 
         def build_parser() -> CustomArgumentParser:
@@ -91,7 +91,7 @@ class CliApplication:
         if quiet_count < 2:
             self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
-        self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count)
+        self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count, options)
 
     def _find_project_root(self, info_option: str | None) -> str:
         try:
@@ -109,9 +109,9 @@ class CliApplication:
         print(message, file=stderr)
         exit(1)
 
-    def _load_scripts(self) -> tuple[ScriptsMapping, dict[str, str]]:
+    def _load_scripts(self) -> tuple[ScriptsMapping, dict[str, str], OptionsMapping]:
         try:
-            return self._script_loader.load_scripts_with_descriptions()
+            return *self._script_loader.load_scripts_with_descriptions(), self._script_loader.load_options()
         except (TOMLDecodeError, UnicodeDecodeError, ValueError) as error:
             self._exit_with_config_error(error)
 
