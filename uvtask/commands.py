@@ -11,7 +11,7 @@ from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
 from uvtask.hooks import HookDiscoverer, hook_discoverer
 from uvtask.text import CommandMatcher, sanitize_terminal_text
-from uvtask.types import ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
 
 if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
@@ -75,6 +75,17 @@ Step: TypeAlias = "Command | ScriptRun"
 
 def _count_commands(steps: list[Step]) -> int:
     return sum(1 if isinstance(step, Command) else sum(_count_commands(part) for part in step) for step in steps)
+
+
+def _merge_options(path: Iterable[str], options: OptionsMapping) -> ScriptOptions:
+    """Combine the options of the scripts that lead to a command, where the closest to it win."""
+    env: dict[str, str] = {}
+    cwd = None
+    for name in path:
+        script = options.get(name, ScriptOptions())
+        env.update(script.env)
+        cwd = script.cwd or cwd
+    return ScriptOptions(env, cwd)
 
 
 def script_names(steps: Iterable[Step]) -> set[str]:
@@ -324,10 +335,11 @@ class CommandExecutorOrchestrator:
         self._executor = executor
         self._verbose = verbose_output or VerboseOutputHandler()
         self._reports_failures = False
+        self._options: OptionsMapping = {}
 
     def _run_step(self, step: Step, quiet_count: int, verbose_count: int) -> int:
         if isinstance(step, Command):
-            exit_code = self._executor.execute(step, quiet_count, verbose_count)
+            exit_code = self._executor.execute(step, quiet_count, verbose_count, _merge_options(step.path, self._options))
             if self._reports_failures and quiet_count < 2:
                 _print_failure(step, exit_code)
             return exit_code
@@ -357,7 +369,7 @@ class CommandExecutorOrchestrator:
                     file=stderr,
                 )
             if replace_process and isinstance(main_command, Command) and i == len(main_commands) - 1:
-                self._executor.replace_process(main_command)
+                self._executor.replace_process(main_command, _merge_options(main_command.path, self._options))
             exit_code = self._run_step(main_command, quiet_count, verbose_count)
             if exit_code != 0:
                 main_exit_code = exit_code
@@ -381,7 +393,9 @@ class CommandExecutorOrchestrator:
         post_hooks: list[Step],
         quiet_count: int,
         verbose_count: int,
+        options: OptionsMapping | None = None,
     ) -> None:
+        self._options = options or {}
         try:
             self._verbose.show_execution_info(command_name, main_commands, pre_hooks, post_hooks, verbose_count)
             # With a single command it is clear which one failed.

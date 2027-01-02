@@ -119,6 +119,20 @@ On Linux and macOS the last command takes over the `uvtask` process, so if that 
 
 A script whose command is its own name, such as `pytest = "pytest"`, runs the program with that name.
 
+### Environment and working directory
+
+Set environment variables or another directory for a script, with the same syntax on every platform:
+
+```toml
+[tool.run-script]
+test = { command = "uv run pytest", env = { DJANGO_SETTINGS_MODULE = "app.settings.test" }, cwd = "backend" }
+```
+
+- `env` values are strings, used as they are: `$NAME` is not expanded. They win over variables that are already set.
+- `cwd` is relative to the directory that holds `pyproject.toml`.
+
+Both also apply to the hooks of the script and to the scripts it references, where what they set themselves wins.
+
 ### Hooks
 
 Define hooks that run automatically before and after a command:
@@ -197,7 +211,7 @@ Everything else is treated as untrusted:
 - **Script names, descriptions and commands** are stripped of terminal control and bidirectional characters before display,
   so a manifest cannot rewrite what you see in `--help` or `uvtask help <command>`.
 - **Malformed scripts are rejected** rather than coerced. A table without a `command` key, a
-  non-string command, a circular reference, or a reference graph that expands past 512 commands
+  non-string command, an invalid `env` or `cwd`, a circular reference, or a reference graph that expands past 512 commands
   fails with a config error instead of being handed to the shell.
 - **A `pyproject.toml` in a parent directory** is used only if it belongs to you or to root (on Linux and macOS),
   so a file that another user left in a shared directory such as `/tmp` does not run. If you trust that file,

@@ -4,7 +4,7 @@ import os
 from tomllib import loads
 from typing import TYPE_CHECKING, ClassVar
 
-from uvtask.types import ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptOptions, ScriptsMapping
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -39,7 +39,7 @@ class PyProjectReader:
 
 
 class ScriptValueParser:
-    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description")
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd")
 
     @staticmethod
     def unknown_keys(script_value: object) -> list[str]:
@@ -72,6 +72,21 @@ class ScriptValueParser:
                 raise ValueError(f"Invalid script value for '{script_name}': 'description' must be a string")
             return ScriptValueParser._parse_command(script_name, script_value["command"]), description
         raise ValueError(f"Invalid script value for '{script_name}': expected a string, a list of strings, or a table")
+
+    @staticmethod
+    def parse_options(script_name: str, script_value: object) -> ScriptOptions:
+        if not isinstance(script_value, dict):
+            return ScriptOptions()
+        env = script_value.get("env", {})
+        if not isinstance(env, dict) or not all(isinstance(value, str) for value in env.values()):
+            raise ValueError(f"Invalid script value for '{script_name}': 'env' must be a table of strings")
+        for name, value in env.items():
+            if not name or "=" in name or "\0" in name + value:
+                raise ValueError(f"Invalid script value for '{script_name}': '{name}' cannot be set as an environment variable")
+        cwd = script_value.get("cwd")
+        if cwd is not None and (not isinstance(cwd, str) or not cwd or "\0" in cwd):
+            raise ValueError(f"Invalid script value for '{script_name}': 'cwd' must be the path of a directory")
+        return ScriptOptions(env, cwd)
 
 
 def _require_table(value: object, name: str) -> dict:
@@ -175,11 +190,16 @@ class ScriptLoader:
 
         return scripts, descriptions
 
+    def _run_script_section(self) -> dict:
+        tool_section = _require_table(self._reader.read().get("tool", {}), "tool")
+        return self._section_reader.get_run_script_section(tool_section)
+
+    def load_options(self) -> OptionsMapping:
+        return {name: self._parser.parse_options(name, value) for name, value in self._run_script_section().items()}
+
     def load_unknown_keys(self) -> dict[str, list[str]]:
         """Return the keys that each script sets and uvtask does not know."""
-        tool_section = _require_table(self._reader.read().get("tool", {}), "tool")
-        run_script = self._section_reader.get_run_script_section(tool_section)
-        return {name: keys for name, value in run_script.items() if (keys := self._parser.unknown_keys(value))}
+        return {name: keys for name, value in self._run_script_section().items() if (keys := self._parser.unknown_keys(value))}
 
 
 class VersionLoader:

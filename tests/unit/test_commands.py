@@ -14,6 +14,7 @@ from uvtask.commands import (
     _join_script_args,
     _quote_for_cmd,
 )
+from uvtask.types import ScriptOptions
 
 
 class TestCommandBuilder:
@@ -214,7 +215,7 @@ class TestCommandExecutorOrchestrator:
         with pytest.raises(SystemExit) as exc_info:
             orchestrator.execute("test", [Command("echo test")], [], [], 0, 0)
         assert exc_info.value.code == 0
-        mock_executor.execute.assert_called_once_with("echo test", 0, 0)
+        mock_executor.execute.assert_called_once_with("echo test", 0, 0, ScriptOptions())
 
     def test_execute_with_pre_hooks(self) -> None:
         mock_executor = MagicMock()
