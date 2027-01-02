@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import re
 from shlex import join as shlex_join
-from subprocess import list2cmdline  # nosec B404
 from sys import exit, platform, stderr
 from typing import TYPE_CHECKING, NamedTuple, TypeAlias
 
@@ -88,6 +88,10 @@ class CommandResolver:
             if entry in all_scripts and not runs_own_program:
                 steps.extend(self._resolve_reference(entry, all_scripts, path, script_args, with_hooks))
             else:
+                if platform == "win32" and "\n" in entry.strip():
+                    raise ValueError(
+                        f"'{path[-1] if path else entry}' has a multiline command, and cmd.exe runs only its first line; use a list of commands instead"
+                    )
                 steps.append(_append_args(entry, script_args))
             if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
                 raise ValueError(f"'{path[0] if path else entry}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
@@ -117,13 +121,26 @@ class CommandResolver:
         ]
 
 
-# cmd.exe consumes these before the child process parses its own argv, so list2cmdline
-# quoting alone still lets `foo&whoami` run as two commands.
-_CMD_METACHARACTERS = frozenset('^&|<>()"%!')
+class UnsupportedArgumentError(Exception):
+    """A forwarded argument cannot be passed on by the platform's shell."""
+
+
+# Anything else is quoted. Quotes, unlike carets, also hold when a .cmd program such as npm
+# makes cmd.exe read the arguments for a second time.
+_NEEDS_CMD_QUOTES = re.compile(r"[^\w./:\\=@+,-]", re.ASCII)
 
 
 def _quote_for_cmd(arg: str) -> str:
-    return "".join(f"^{char}" if char in _CMD_METACHARACTERS else char for char in list2cmdline([arg]))
+    if "\n" in arg or "\r" in arg:
+        raise UnsupportedArgumentError("arguments with line breaks are not supported on Windows, because cmd.exe stops reading at the first one")
+    if arg and not _NEEDS_CMD_QUOTES.search(arg):
+        return arg
+    # A doubled quote is a literal one for the program and keeps cmd.exe inside the quotes.
+    arg = re.sub(r'(\\*)"', r'\1\1""', arg)
+    arg = re.sub(r"(\\+)$", r"\1\1", arg)
+    # Variables expand inside quotes too. "%cd:~,%" is an empty substring, so this leaves a
+    # single percent sign that is not followed by a variable name.
+    return '"' + arg.replace("%", "%%cd:~,%") + '"'
 
 
 def _join_script_args(script_args: list[str]) -> str:

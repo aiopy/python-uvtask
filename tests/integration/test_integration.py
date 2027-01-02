@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).parent.parent.parent.absolute()
 
 
@@ -91,6 +93,7 @@ class TestHelp:
 
 
 class TestMultilineCommands:
+    @pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe has no multiline commands")
     def test_multiline_command_with_description(self, temp_dir: Path) -> None:
         pyproject_path = temp_dir / "pyproject.toml"
         pyproject_content = '''[tool.run-script]
