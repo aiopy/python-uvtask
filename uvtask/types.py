@@ -4,6 +4,10 @@ from typing import NamedTuple
 ScriptsMapping = Mapping[str, str | list[str]]
 
 
+class ShellCommand(str):
+    """A command that is never the name of another script, even if one is called the same."""
+
+
 class ScriptArgument(NamedTuple):
     """A named argument of a script. Without a default, it is required."""
 

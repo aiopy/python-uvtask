@@ -11,7 +11,7 @@ from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
 from uvtask.hooks import HookDiscoverer, hook_discoverer
 from uvtask.text import CommandMatcher, sanitize_terminal_text
-from uvtask.types import ArgumentError, OptionsMapping, ScriptOptions, ScriptsMapping
+from uvtask.types import ArgumentError, OptionsMapping, ScriptOptions, ScriptsMapping, ShellCommand
 
 if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
@@ -162,7 +162,7 @@ class CommandResolver:
             # `pytest = "pytest"` can only mean the program, not the script itself.
             runs_own_program = isinstance(script, str) and name == entry
             entry_steps: list[Step]
-            if entry in all_scripts and not runs_own_program:
+            if entry in all_scripts and not runs_own_program and not isinstance(entry, ShellCommand):
                 entry_steps = self._resolve_reference(entry, all_scripts, path, script_args, with_hooks, options, values)
                 branches.append(Branch(entry, entry_steps))
             else:

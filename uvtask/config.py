@@ -5,7 +5,7 @@ import re
 from tomllib import loads
 from typing import TYPE_CHECKING, ClassVar
 
-from uvtask.types import OptionsMapping, ScriptArgument, ScriptOptions, ScriptsMapping
+from uvtask.types import OptionsMapping, ScriptArgument, ScriptOptions, ScriptsMapping, ShellCommand
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,8 +42,22 @@ class PyProjectReader:
         return self._cache
 
 
+# Quoted text and escaped characters are matched first, so that they are left as they are.
+_LINE_BREAK = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\[^\n])|(?:\\\n|(?:(?<!\S)#[^\n]*)?(?:\n|\Z))""", re.DOTALL)
+
+
+def _join_lines(command: str) -> str:
+    """Make one command of several lines and leave out the comments, as Poe the Poet does with `cmd`."""
+    if "\n" not in command.strip():
+        return command
+    return _LINE_BREAK.sub(lambda match: match[1] or " ", command).strip()
+
+
 class ScriptValueParser:
-    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd", "parallel", "args")
+    # The names after the first one are those of Poe the Poet.
+    COMMAND_KEYS: ClassVar[tuple[str, ...]] = ("command", "cmd", "shell", "sequence")
+    DESCRIPTION_KEYS: ClassVar[tuple[str, ...]] = ("description", "help")
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = (*COMMAND_KEYS, *DESCRIPTION_KEYS, "env", "cwd", "parallel", "args")
     ARGUMENT_KEYS: ClassVar[tuple[str, ...]] = ("default", "description", "choices")
 
     @staticmethod
@@ -53,29 +67,64 @@ class ScriptValueParser:
         return [key for key in script_value if key not in ScriptValueParser.KNOWN_KEYS]
 
     @staticmethod
+    def _parse_text(script_name: str, key: str, value: object) -> ShellCommand:
+        """Read a `cmd` or `shell` key, whose value is never the name of a script."""
+        if not isinstance(value, str):
+            raise ValueError(f"Invalid script value for '{script_name}': '{key}' must be a string")
+        return ShellCommand(_join_lines(value) if key == "cmd" else value)
+
+    @staticmethod
+    def _parse_entry(script_name: str, entry: object) -> str:
+        if isinstance(entry, str):
+            return entry
+        if isinstance(entry, dict) and len(entry) == 1:
+            ((key, value),) = entry.items()
+            if key in ("cmd", "shell"):
+                return ScriptValueParser._parse_text(script_name, key, value)
+        raise ValueError(f"Invalid script value for '{script_name}': list entries must be strings, or tables with only 'cmd' or 'shell'")
+
+    @staticmethod
     def _parse_command(script_name: str, cmd_value: object) -> str | list[str]:
         if isinstance(cmd_value, str):
             return cmd_value
         if isinstance(cmd_value, list):
-            commands: list[str] = []
-            for item in cmd_value:
-                if not isinstance(item, str):
-                    raise ValueError(f"Invalid script value for '{script_name}': list entries must be strings")
-                commands.append(item)
-            return commands
+            return [ScriptValueParser._parse_entry(script_name, entry) for entry in cmd_value]
         raise ValueError(f"Invalid script value for '{script_name}': expected a string or a list of strings")
 
     @staticmethod
-    def parse(script_name: str, script_value: str | list[str] | dict) -> tuple[str | list[str], str]:
+    def _find_key(script_name: str, script_value: dict, keys: tuple[str, ...]) -> str | None:
+        """Return the one of these keys that the script sets, as they all mean the same."""
+        found = [key for key in keys if key in script_value]
+        if len(found) > 1:
+            raise ValueError(f"Invalid script value for '{script_name}': use only one of '{found[0]}' and '{found[1]}'")
+        return found[0] if found else None
+
+    @staticmethod
+    def _parse_table_command(script_name: str, script_value: dict) -> str | list[str]:
+        keys = ScriptValueParser.COMMAND_KEYS
+        if isinstance(script_value.get("parallel"), list):
+            keys = (*keys, "parallel")
+        key = ScriptValueParser._find_key(script_name, script_value, keys)
+        if key is None:
+            raise ValueError(f"Invalid script value for '{script_name}': table is missing a 'command' key")
+        value = script_value[key]
+        if key in ("cmd", "shell"):
+            return ScriptValueParser._parse_text(script_name, key, value)
+        if key == "sequence" and not isinstance(value, list):
+            raise ValueError(f"Invalid script value for '{script_name}': 'sequence' must be a list")
+        return ScriptValueParser._parse_command(script_name, value)
+
+    @staticmethod
+    def parse(script_name: str, script_value: str | list | dict) -> tuple[str | list[str], str]:
         if isinstance(script_value, str | list):
             return ScriptValueParser._parse_command(script_name, script_value), ""
         if isinstance(script_value, dict):
-            if "command" not in script_value:
-                raise ValueError(f"Invalid script value for '{script_name}': table is missing a 'command' key")
-            description = script_value.get("description", "")
+            command = ScriptValueParser._parse_table_command(script_name, script_value)
+            key = ScriptValueParser._find_key(script_name, script_value, ScriptValueParser.DESCRIPTION_KEYS)
+            description = script_value[key] if key else ""
             if not isinstance(description, str):
-                raise ValueError(f"Invalid script value for '{script_name}': 'description' must be a string")
-            return ScriptValueParser._parse_command(script_name, script_value["command"]), description
+                raise ValueError(f"Invalid script value for '{script_name}': '{key}' must be a string")
+            return command, description
         raise ValueError(f"Invalid script value for '{script_name}': expected a string, a list of strings, or a table")
 
     @staticmethod
@@ -92,11 +141,11 @@ class ScriptValueParser:
         if cwd is not None and (not isinstance(cwd, str) or not cwd or "\0" in cwd):
             raise ValueError(f"Invalid script value for '{script_name}': 'cwd' must be the path of a directory")
         parallel = script_value.get("parallel", False)
-        if not isinstance(parallel, bool):
-            raise ValueError(f"Invalid script value for '{script_name}': 'parallel' must be true or false")
-        if parallel and not isinstance(script_value.get("command"), list):
+        if not isinstance(parallel, bool | list):
+            raise ValueError(f"Invalid script value for '{script_name}': 'parallel' must be true, false or a list")
+        if parallel is True and not any(isinstance(script_value.get(key), list) for key in ("command", "sequence")):
             raise ValueError(f"Invalid script value for '{script_name}': 'parallel' needs a list of commands")
-        return ScriptOptions(env, cwd, parallel, ScriptValueParser._parse_arguments(script_name, script_value.get("args", {})))
+        return ScriptOptions(env, cwd, parallel is not False, ScriptValueParser._parse_arguments(script_name, script_value.get("args", {})))
 
     @staticmethod
     def _parse_arguments(script_name: str, arguments: object) -> dict[str, ScriptArgument]:

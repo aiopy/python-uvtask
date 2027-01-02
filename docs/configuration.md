@@ -26,14 +26,27 @@ table = { command = ["string", "list"], description = "With options", parallel =
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `command` | string or list of strings | required | What to run. An entry of a list that is the name of a script runs that script |
+| `command` | string or list | required | What to run. An entry of a list that is the name of a script runs that script |
 | `description` | string | none | Shown in the help and in tab completion |
 | `args` | table | `{}` | [Named arguments](#arguments) |
 | `env` | table of strings | `{}` | [Environment variables](environment.md), used as they are |
 | `cwd` | string | the directory of `pyproject.toml` | [Working directory](environment.md#cwd), relative to that one |
-| `parallel` | boolean | `false` | [Run the entries at the same time](parallel.md). Needs a list in `command` |
+| `parallel` | boolean or list | `false` | [Run the entries at the same time](parallel.md). Needs a list in `command`, or is the list itself |
 
 A key that uvtask does not know is ignored with a warning.
+
+### Other names
+
+These keys work as in [Poe the Poet](migration.md#from-poe-the-poet), to make it easier to move from it:
+
+| Key | Same as |
+|-----|---------|
+| `cmd` | `command` with a string that is never the name of a script. Several lines are joined into one command |
+| `shell` | `command` with a string that is never the name of a script |
+| `sequence` | `command` with a list |
+| `help` | `description` |
+
+An entry of a list can also be `{ cmd = "..." }` or `{ shell = "..." }`, with no other keys.
 
 ## Arguments
 
@@ -53,7 +66,7 @@ Here a key that uvtask does not know is an error.
 - `help` is reserved.
 - A name with a colon, a space or a dot needs quotes in TOML: `"db:migrate"`.
 - Arguments and variables are made of letters, digits, `_` and `-`, and do not start with a digit or a dash.
-- `pre-NAME`, `post-NAME`, `preNAME` and `postNAME` are [hooks](hooks.md) if a script called `NAME` exists.
+- `pre-NAME`, `preNAME` and `pre_NAME`, and the same with `post`, are [hooks](hooks.md) if a script called `NAME` exists.
 
 ## Errors
 
@@ -61,7 +74,7 @@ uvtask checks the whole table before it runs anything. It stops with exit code 1
 `error: invalid pyproject.toml` if:
 
 - the file is not valid TOML or is larger than 5 MiB
-- a table has no `command`, or a key has the wrong type
+- a table has no `command`, has two keys that mean the same, or has a key of the wrong type
 - `parallel` is used without a list
 - scripts reference each other in a circle
 - a script expands to more than 512 commands, or to more than 64 levels of references
