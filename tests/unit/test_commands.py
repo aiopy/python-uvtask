@@ -12,7 +12,7 @@ from uvtask.commands import (
     UnsupportedArgumentError,
     VerboseOutputHandler,
     _join_script_args,
-    _quote_for_cmd,
+    quote_for_cmd,
 )
 from uvtask.types import ScriptOptions
 
@@ -114,12 +114,12 @@ class TestCmdQuoting:
         ],
     )
     def test_special_characters_are_quoted(self, arg: str, expected: str) -> None:
-        assert _quote_for_cmd(arg) == expected
+        assert quote_for_cmd(arg) == expected
 
     @pytest.mark.parametrize("arg", ["a\nb", "a\rb"])
     def test_line_breaks_are_rejected(self, arg: str) -> None:
         with pytest.raises(UnsupportedArgumentError, match="line breaks"):
-            _quote_for_cmd(arg)
+            quote_for_cmd(arg)
 
 
 class TestMultilineOnWindows:

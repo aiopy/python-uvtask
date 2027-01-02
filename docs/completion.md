@@ -39,7 +39,8 @@ uvtask --completion fish | source
 uvtask --completion powershell | Out-String | Invoke-Expression
 ```
 
-After the name of a script, Tab completes file names. [Hooks](hooks.md) are left out, like in `uvtask --help`.
+After the name of a script, Tab completes its [named arguments](arguments.md#named-arguments), their choices and file
+names. [Hooks](hooks.md) are left out, like in `uvtask --help`.
 
 If nothing appears, check that `uvtask` on its own lists scripts in that directory. Completion stays silent when
 `pyproject.toml` is missing or not valid.

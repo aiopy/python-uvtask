@@ -36,7 +36,8 @@ check = { command = ["lint", "test"], parallel = true }
 | `parallel = [...]` | `command = [...]` and `parallel = true` |
 | `deps = ["build"]` | A [chain](scripts.md#chain-scripts) or a [pre-hook](hooks.md) |
 | `script = "pkg.mod:fn"` | `uv run python -c "from pkg.mod import fn; fn()"` or a file |
-| `args`, `envfile`, `uses` | No equivalent. `uv run --env-file` loads `.env` files |
+| `args` | [`args`](arguments.md#named-arguments), with `{name}` in place of `$name`. Only options such as `--name`, and only text |
+| `envfile`, `uses` | No equivalent. `uv run --env-file` loads `.env` files |
 
 Poe runs tasks inside the virtual environment of the project. In uvtask, write `uv run` yourself.
 
@@ -66,7 +67,7 @@ test = "uv run pytest"
 - `pre_test` and `post_test` become `pre-test` and `post-test`. With an underscore they are not hooks.
 - `task lint && task test` becomes `["lint", "test"]`.
 - uvtask runs the post-hook even if the script fails. taskipy does not.
-- There are no variables. Repeat the value, or put it in the configuration of the tool.
+- `[tool.taskipy.variables]` becomes [`[tool.uvtask.vars]`](variables.md). Each `{name}` is replaced without `use_vars`.
 
 ## From npm or Composer
 

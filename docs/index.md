@@ -35,6 +35,8 @@ uvx uvtask check
   add in [our benchmark](comparison.md#benchmark).
 - **In order or in parallel.** [Chain scripts](scripts.md#chain-scripts) by name, or
   [run them at the same time](parallel.md) with one key.
+- **Named arguments and variables.** `uvtask deploy --env prod` fills in [`{env}`](arguments.md#named-arguments), with
+  defaults, choices and safe quoting. [Variables](variables.md) hold what several commands repeat.
 - **Hooks.** A script called `pre-test` runs before `test`, and `post-test` [runs after it](hooks.md).
 - **The same on every platform.** Set [environment variables and the working directory](environment.md) without shell
   syntax. The tests run on Linux, macOS and Windows.
@@ -43,7 +45,7 @@ uvx uvtask check
 
 ## What it does not do
 
-uvtask has no templates, conditions, file watching or named arguments. When a script needs logic, write a Python file
+uvtask has no conditions, file watching or typed arguments. When a script needs logic, write a Python file
 and call it with `uv run`. If you want those features in the task runner itself,
 [the comparison](comparison.md) says which tool has them.
 

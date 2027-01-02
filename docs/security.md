@@ -13,6 +13,8 @@ Everything else is treated as untrusted:
 
 - **Forwarded arguments** are quoted before they reach the shell. A value such as `foo&whoami` is passed on as data and
   does not run a second command.
+- **Named arguments** are quoted for the place where the command uses them. The exception is a command that puts one
+  [inside code for another program](arguments.md#where-values-can-go), such as `python -c`.
 - **Script names, descriptions and commands** lose their terminal control and bidirectional characters before uvtask shows
   them, so a file cannot disguise what you see in the help.
 - **Scripts that are not valid** are rejected and not guessed. See the [list of errors](configuration.md#errors).

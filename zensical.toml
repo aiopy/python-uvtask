@@ -15,7 +15,8 @@ nav = [
         { "Run scripts in parallel" = "parallel.md" },
         { "Hooks" = "hooks.md" },
         { "Environment and directory" = "environment.md" },
-        { "Forward arguments" = "arguments.md" },
+        { "Arguments" = "arguments.md" },
+        { "Variables" = "variables.md" },
         { "Tab completion" = "completion.md" },
         { "Editor extension" = "editor.md" },
         { "CI, pre-commit and monorepos" = "recipes.md" },
@@ -89,10 +90,11 @@ Key facts:
 
 - Scripts live in `[tool.run-script]` in `pyproject.toml`. `[tool.uvtask.run-script]` also works and wins when both exist.
 - Run one with `uvx uvtask <script>` (nothing to install) or `uvtask <script>` after `uv tool install uvtask`.
-- A script is a string, a list, or a table with `command` and optional `description`, `env`, `cwd` and `parallel`.
+- A script is a string, a list, or a table with `command` and optional `description`, `args`, `env`, `cwd` and `parallel`.
+- `args = { env = "staging" }` declares `--env`, and `{env}` in the command is its value. `[tool.uvtask.vars]` does the same for fixed values.
 - A list entry that is the name of another script runs that script. Any other entry is a shell command.
 - uvtask does not activate the virtual environment: write `uv run pytest`, not `pytest`.
-- Options go before the script name. Everything after it is forwarded to the script.
+- Options go before the script name. Everything after it is forwarded to the script, except its named arguments.
 """
 
 [project.plugins.llmstxt.sections]
@@ -105,7 +107,8 @@ Key facts:
     { "parallel.md" = "Run scripts at the same time with parallel = true" },
     { "hooks.md" = "Scripts that run before and after another script" },
     { "environment.md" = "Set env and cwd per script" },
-    { "arguments.md" = "Forward extra arguments and how they are quoted" },
+    { "arguments.md" = "Forward extra arguments, and named ones with defaults and choices" },
+    { "variables.md" = "Values that several commands share" },
     { "completion.md" = "Tab completion for Bash, Zsh, Fish and PowerShell" },
     { "editor.md" = "VS Code and Cursor extension" },
     { "recipes.md" = "GitHub Actions, pre-commit, monorepos and common scripts" },

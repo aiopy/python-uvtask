@@ -37,6 +37,7 @@ uvx uvtask check
 - **Zero dependencies.** None in uvtask, and none added to your project.
 - **Fast.** Once installed, it adds about 25 ms to your command. [See the benchmark](#benchmark).
 - **In order or in parallel.** Chain scripts by name, or run them at once with `parallel = true`.
+- **Named arguments and variables.** `uvtask deploy --env prod`, with defaults, choices and safe quoting.
 - **Hooks.** `pre-test` and `post-test` run around `test`. The npm style, `pretest`, works too.
 - **Cross-platform.** `env` and `cwd` per script, without shell syntax. Tested on Linux, macOS and Windows.
 - **Clear errors.** It names the script that failed, suggests the command you meant and warns about misspelled keys.
@@ -78,15 +79,23 @@ check = { command = ["lint", "test"], parallel = true }
 # Environment variables and working directory, the same on every platform
 test = { command = "uv run pytest", env = { APP_ENV = "test" }, cwd = "backend" }
 
+# Named arguments, quoted for you: uvtask deploy --env prod
+deploy = { command = "./deploy.sh {env}", args = { env = { choices = ["staging", "prod"] } } }
+
 # Hooks, by name
 pre-test = "docker compose up --detach --wait db"
 post-test = "docker compose down"
+
+# Variables for every command: "uv run mypy {paths}"
+[tool.uvtask.vars]
+paths = "src tests"
 ```
 
 Each one has its page in the documentation: [scripts](https://aiopy.github.io/python-uvtask/scripts/),
 [parallel](https://aiopy.github.io/python-uvtask/parallel/), [hooks](https://aiopy.github.io/python-uvtask/hooks/),
 [environment](https://aiopy.github.io/python-uvtask/environment/),
-[arguments](https://aiopy.github.io/python-uvtask/arguments/) and
+[arguments](https://aiopy.github.io/python-uvtask/arguments/),
+[variables](https://aiopy.github.io/python-uvtask/variables/) and
 [tab completion](https://aiopy.github.io/python-uvtask/completion/). There are also
 [recipes](https://aiopy.github.io/python-uvtask/recipes/) for GitHub Actions, GitLab CI, pre-commit and monorepos.
 
@@ -125,7 +134,7 @@ Time to run a task that does nothing, which is what each tool adds to your own c
 [hyperfine](https://github.com/sharkdp/hyperfine) (100 runs, warm cache) and Python 3.13 on a 4-core Linux VM. Run it
 yourself with [benchmarks/run.sh](https://github.com/aiopy/python-uvtask/blob/main/benchmarks/run.sh).
 
-uvtask is small on purpose: no templates, conditions or named arguments. If you need them,
+uvtask is small on purpose: no conditions, file watching or typed arguments. If you need them,
 [the comparison](https://aiopy.github.io/python-uvtask/comparison/) says which tool has them.
 
 ## Security
