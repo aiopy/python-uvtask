@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from uvtask.cli import CliApplication
+from uvtask.commands import Command
 
 
 class TestCliApplication:
@@ -86,7 +87,7 @@ class TestCliApplication:
             mock_argv_parser.parse_global_options.return_value = ("test", [], 0, 0, False)
             mock_validator = MagicMock()
             mock_builder = MagicMock()
-            mock_builder.build_commands.return_value = ["echo test"]
+            mock_builder.build_commands.return_value = [Command("echo test")]
             mock_help_handler = MagicMock()
             mock_orchestrator = MagicMock()
             mock_orchestrator.execute.side_effect = SystemExit(0)

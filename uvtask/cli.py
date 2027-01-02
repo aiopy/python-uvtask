@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from os import chdir, getcwd
 from sys import exit, stderr
 from tomllib import TOMLDecodeError
@@ -13,12 +14,13 @@ from uvtask.commands import (
     HelpCommandHandler,
     Step,
     UnsupportedArgumentError,
+    script_names,
 )
-from uvtask.config import ScriptLoader, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
+from uvtask.config import ScriptLoader, ScriptValueParser, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
 from uvtask.executor import command_executor
 from uvtask.hooks import hook_discoverer
 from uvtask.parser import ArgumentParserBuilder, ArgvParser
-from uvtask.text import sanitize_terminal_text
+from uvtask.text import CommandMatcher, sanitize_terminal_text
 from uvtask.types import ScriptsMapping
 
 if TYPE_CHECKING:
@@ -66,9 +68,11 @@ class CliApplication:
         command_name, script_args, quiet_count, verbose_count, no_hooks = self._argv_parser.parse_global_options(scripts)
 
         if not command_name:
+            self._warn_unknown_keys()
             command_name = self._get_command_from_argparse(build_parser())
 
         if command_name == "help":
+            self._warn_unknown_keys(script_args[:1] or None)
             self._help_handler.handle_help(script_args[0] if script_args else None, scripts, script_descriptions, build_parser())
 
         self._command_validator.validate_exists(command_name, scripts)
@@ -82,8 +86,10 @@ class CliApplication:
         pre_hooks, post_hooks = ([], []) if no_hooks else hook_discoverer.discover(command_name, scripts)
 
         main_commands = self._build_commands(script, script_args, scripts, command_name, not no_hooks)
-        pre_steps = self._build_commands(pre_hooks, [], scripts, command_name)
-        post_steps = self._build_commands(post_hooks, [], scripts, command_name)
+        pre_steps = self._build_hooks(pre_hooks, scripts, command_name)
+        post_steps = self._build_hooks(post_hooks, scripts, command_name)
+        if quiet_count < 2:
+            self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
         self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count)
 
@@ -124,6 +130,23 @@ class CliApplication:
         except UnsupportedArgumentError as error:
             print(f"{color_service.bold_red('error')}: {error}", file=stderr)
             exit(1)
+
+    def _build_hooks(self, hooks: list[str], scripts: ScriptsMapping, command_name: str) -> list[Step]:
+        try:
+            return self._command_builder.build_hooks(hooks, scripts, command_name)
+        except ValueError as error:
+            self._exit_with_config_error(error)
+
+    def _warn_unknown_keys(self, names: Collection[str] | None = None) -> None:
+        """Report ignored keys, which are often typos, in the given scripts or in all of them."""
+        for name, keys in self._script_loader.load_unknown_keys().items():
+            if names is not None and name not in names:
+                continue
+            for key in keys:
+                similar = CommandMatcher().find_similar(key, [*ScriptValueParser.KNOWN_KEYS])
+                tip = f"; did you mean '{color_service.yellow(similar)}'?" if similar else ""
+                script, unknown = (color_service.yellow(sanitize_terminal_text(text)) for text in (name, key))
+                print(f"{color_service.bold_yellow('warning')}: ignoring unknown key '{unknown}' in script '{script}'{tip}", file=stderr)
 
     @staticmethod
     def _exit_with_config_error(error: Exception) -> NoReturn:
