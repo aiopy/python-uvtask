@@ -16,7 +16,7 @@ Editor sidebar for VS Code and Cursor: [aiopy/vscode-uvtask](https://github.com/
 
 - **Run anywhere with `uvx`** — no install required; zero runtime dependencies
 - **Scripts live in `pyproject.toml`** — under `[tool.run-script]` or `[tool.uvtask.run-script]`
-- **Compose pipelines without shell glue** — chain commands by referencing other script names
+- **Compose pipelines without shell glue** — chain commands by referencing other script names, in order or in parallel
 - **Pre/post hooks** — Composer-style (`pre-test` / `post-test`) or NPM-style (`pretest` / `posttest`)
 - **uv-like CLI** — colored output, structured help, and typo suggestions for unknown commands
 - **Forward arguments safely** — extra CLI args pass through to the underlying command, including JSON and values with spaces
@@ -119,6 +119,30 @@ On Linux and macOS the last command takes over the `uvtask` process, so if that 
 
 A script whose command is its own name, such as `pytest = "pytest"`, runs the program with that name.
 
+### Parallel scripts
+
+A list runs in order. Add `parallel = true` to start all its entries at the same time:
+
+```toml
+[tool.run-script]
+check = { command = ["lint", "types", "test"], parallel = true }
+ci = ["check", "build"]
+```
+
+Here `ci` runs the three checks at once and then `build`. Every line of output starts with the script it comes from:
+
+```text
+lint  | All checks passed!
+test  | 211 passed in 3.53s
+types | All checks passed!
+```
+
+- An entry that is a list itself keeps its own order, and so do its hooks.
+- If an entry fails, the others still finish. `uvtask` then names every script that failed and exits with the code of
+  the first one in the list.
+- Ctrl-C stops all of them. If one does not stop, press it again.
+- The commands cannot read from the keyboard.
+
 ### Environment and working directory
 
 Set environment variables or another directory for a script, with the same syntax on every platform:
@@ -211,7 +235,7 @@ Everything else is treated as untrusted:
 - **Script names, descriptions and commands** are stripped of terminal control and bidirectional characters before display,
   so a manifest cannot rewrite what you see in `--help` or `uvtask help <command>`.
 - **Malformed scripts are rejected** rather than coerced. A table without a `command` key, a
-  non-string command, an invalid `env` or `cwd`, a circular reference, or a reference graph that expands past 512 commands
+  non-string command, an invalid `env`, `cwd` or `parallel`, a circular reference, or a reference graph that expands past 512 commands
   fails with a config error instead of being handed to the shell.
 - **A `pyproject.toml` in a parent directory** is used only if it belongs to you or to root (on Linux and macOS),
   so a file that another user left in a shared directory such as `/tmp` does not run. If you trust that file,

@@ -73,7 +73,7 @@ class CliApplication:
 
         if command_name == "help":
             self._warn_unknown_keys(script_args[:1] or None)
-            self._help_handler.handle_help(script_args[0] if script_args else None, scripts, script_descriptions, build_parser())
+            self._help_handler.handle_help(script_args[0] if script_args else None, scripts, script_descriptions, build_parser(), options)
 
         self._command_validator.validate_exists(command_name, scripts)
 
@@ -85,9 +85,9 @@ class CliApplication:
 
         pre_hooks, post_hooks = ([], []) if no_hooks else hook_discoverer.discover(command_name, scripts)
 
-        main_commands = self._build_commands(script, script_args, scripts, command_name, not no_hooks)
-        pre_steps = self._build_hooks(pre_hooks, scripts, command_name)
-        post_steps = self._build_hooks(post_hooks, scripts, command_name)
+        main_commands = self._build_commands(script, script_args, scripts, command_name, not no_hooks, options)
+        pre_steps = self._build_hooks(pre_hooks, scripts, command_name, options)
+        post_steps = self._build_hooks(post_hooks, scripts, command_name, options)
         if quiet_count < 2:
             self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
@@ -121,19 +121,20 @@ class CliApplication:
         script_args: list[str],
         scripts: ScriptsMapping,
         command_name: str,
-        with_hooks: bool = True,
+        with_hooks: bool,
+        options: OptionsMapping,
     ) -> list[Step]:
         try:
-            return self._command_builder.build_commands(script, script_args, scripts, command_name, with_hooks)
+            return self._command_builder.build_commands(script, script_args, scripts, command_name, with_hooks, options)
         except ValueError as error:
             self._exit_with_config_error(error)
         except UnsupportedArgumentError as error:
             print(f"{color_service.bold_red('error')}: {error}", file=stderr)
             exit(1)
 
-    def _build_hooks(self, hooks: list[str], scripts: ScriptsMapping, command_name: str) -> list[Step]:
+    def _build_hooks(self, hooks: list[str], scripts: ScriptsMapping, command_name: str, options: OptionsMapping) -> list[Step]:
         try:
-            return self._command_builder.build_hooks(hooks, scripts, command_name)
+            return self._command_builder.build_hooks(hooks, scripts, command_name, options)
         except ValueError as error:
             self._exit_with_config_error(error)
 

@@ -9,6 +9,7 @@ class ScriptOptions(NamedTuple):
 
     env: Mapping[str, str] = {}
     cwd: str | None = None
+    parallel: bool = False
 
 
 OptionsMapping = Mapping[str, ScriptOptions]

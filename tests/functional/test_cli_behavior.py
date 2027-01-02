@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -239,6 +240,113 @@ class TestEnvAndCwd:
         result = run_uvtask(write(temp_dir, f'[tool.run-script]\na = {{ command = "echo RUN", {option} }}\n'), "a")
         assert (result.returncode, result.stdout) == (1, "")
         assert "Invalid script value for 'a'" in result.stderr
+
+
+class TestParallel:
+    # Each one waits for the file that the other one leaves, so they only end if they run at once.
+    MEET = (
+        "import pathlib, sys, time\n"
+        "mine, other = map(pathlib.Path, sys.argv[1:3])\n"
+        "mine.touch()\n"
+        "limit = time.monotonic() + 20\n"
+        "while not other.exists():\n"
+        "    if time.monotonic() > limit: sys.exit('alone')\n"
+        "    time.sleep(0.01)\n"
+        "print('out', mine)\n"
+        "print('err', mine, file=sys.stderr)\n"
+    )
+
+    def write(self, directory: Path, scripts: str) -> Path:
+        (directory / "meet.py").write_text(self.MEET)
+        meet = f'"{sys.executable}" meet.py'
+        return write(directory, f"[tool.run-script]\n{scripts.replace('MEET', meet)}")
+
+    def test_commands_run_at_the_same_time(self, temp_dir: Path) -> None:
+        self.write(temp_dir, "all = { command = ['one', 'MEET b a'], parallel = true }\none = 'MEET a b'\n")
+        result = run_uvtask(temp_dir, "all")
+        assert result.returncode == 0
+        assert sorted(result.stdout.splitlines()) == ["all:2 | out b", "one   | out a"]
+        assert sorted(result.stderr.splitlines()) == ["all:2 | err b", "one   | err a"]
+
+    def test_lists_stay_sequential_by_default(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\na = ["echo 1", "echo 2"]\nb = { command = ["a", "echo 3"], parallel = false }\n')
+        assert run_uvtask(temp_dir, "b").stdout.splitlines() == ["1", "2", "3"]
+
+    def test_sequences_and_hooks_keep_their_order(self, temp_dir: Path) -> None:
+        scripts = (
+            "[tool.run-script]\n"
+            'ci = ["check", "echo end"]\n'
+            'check = { command = ["lint", "types"], parallel = true }\n'
+            'pre-check = "echo pre"\n'
+            'post-check = "echo post"\n'
+            'lint = ["echo l1", "echo l2"]\n'
+            'types = "echo t1"\n'
+            'pre-types = "echo t0"\n'
+        )
+        lines = run_uvtask(write(temp_dir, scripts), "ci").stdout.splitlines()
+        assert (lines[0], lines[-2:]) == ("pre", ["post", "end"])
+        assert [line for line in lines if line.startswith("lint")] == ["lint  | l1", "lint  | l2"]
+        assert [line for line in lines if line.startswith("types")] == ["types | t0", "types | t1"]
+
+    def test_nested_parallel_scripts(self, temp_dir: Path) -> None:
+        scripts = "all = { command = ['inner', 'c'], parallel = true }\ninner = { command = ['a', 'b'], parallel = true }\n"
+        self.write(temp_dir, scripts + "a = 'MEET a b'\nb = 'MEET b c'\nc = 'MEET c a'\n")
+        result = run_uvtask(temp_dir, "all")
+        assert result.returncode == 0
+        assert sorted(result.stdout.splitlines()) == ["a | out a", "b | out b", "c     | out c"]
+
+    def test_a_failure_lets_the_others_finish(self, temp_dir: Path) -> None:
+        scripts = "all = { command = ['bad', 'worse', 'good'], parallel = true }\nbad = ['exit 3', 'echo NO']\nworse = 'exit 4'\ngood = 'echo YES'\n"
+        result = run_uvtask(write(temp_dir, f"[tool.run-script]\n{scripts}"), "all")
+        assert (result.returncode, result.stdout) == (3, "good  | YES\n")
+        assert result.stderr.splitlines() == ["error: 'bad' failed with exit code 3: exit 3", "error: 'worse' failed with exit code 4: exit 4"]
+
+    def test_env_cwd_quiet_and_verbose(self, temp_dir: Path) -> None:
+        show = f"'\"{sys.executable}\" -c \"import os; print(os.path.basename(os.getcwd()), os.getenv(chr(65)))\"'"
+        (temp_dir / "sub").mkdir()
+        write(temp_dir, f'[tool.run-script]\na = {show}\nall = {{ command = ["a"], parallel = true, cwd = "sub", env = {{ A = "x" }} }}\n')
+        assert run_uvtask(temp_dir, "all").stdout == "a | sub x\n"
+        assert run_uvtask(temp_dir, "-q", "all").stdout == ""
+        assert "a | Exit code: 0" in run_uvtask(temp_dir, "-v", "all").stderr.splitlines()
+
+    def test_output_without_a_final_newline_and_with_raw_bytes(self, temp_dir: Path) -> None:
+        (temp_dir / "raw.py").write_text("import sys\nsys.stdout.buffer.write(bytes([255, 10, 65]))\n")
+        write(temp_dir, f"[tool.run-script]\nall = {{ command = ['a'], parallel = true }}\na = '\"{sys.executable}\" raw.py'\n")
+        command = [sys.executable, "-m", "uvtask", "all"]
+        result = subprocess.run(command, cwd=temp_dir, env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}, capture_output=True, check=True)
+        assert result.stdout.splitlines() == [b"a | \xff", b"a | A"]
+
+    @pytest.mark.parametrize("value", ['{ command = "echo", parallel = true }', '{ command = ["echo"], parallel = "yes" }'])
+    def test_wrong_values_are_config_errors(self, temp_dir: Path, value: str) -> None:
+        result = run_uvtask(write(temp_dir, f"[tool.run-script]\na = {value}\n"), "a")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert "Invalid script value for 'a': 'parallel'" in result.stderr
+
+    def test_help_says_so(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\na = { command = ["echo 1", "echo 2"], parallel = true }\n')
+        assert "Commands, run in parallel:\n  echo 1\n  echo 2\n" in run_uvtask(temp_dir, "help", "a").stdout
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX signals")
+    @pytest.mark.parametrize(("number", "to_group", "code"), [(signal.SIGINT, True, 130), (signal.SIGTERM, False, 143)])
+    def test_signals_stop_every_command(self, temp_dir: Path, number: signal.Signals, to_group: bool, code: int) -> None:
+        scripts = "all = { command = ['a', 'b'], parallel = true }\na = ['echo ready; exec sleep 60', 'echo NO']\nb = 'echo ready; exec sleep 60'\n"
+        write(temp_dir, f"[tool.run-script]\n{scripts}")
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        command = [sys.executable, "-m", "uvtask", "all"]
+        with subprocess.Popen(command, cwd=temp_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True) as process:
+            assert process.stdout is not None
+            assert sorted(process.stdout.readline() for _ in range(2)) == ["a | ready\n", "b | ready\n"]
+            (os.killpg if to_group else os.kill)(process.pid, number)
+            assert process.communicate(timeout=20) == ("", "")
+            assert process.returncode == code
+
+    @pytest.mark.skipif(os.name != "posix", reason="Needs yes and head")
+    def test_closed_output_stops_the_commands(self, temp_dir: Path) -> None:
+        write(temp_dir, "[tool.run-script]\nall = { command = ['yes'], parallel = true }\n")
+        env = {**os.environ, "PYTHONPATH": str(PROJECT_ROOT)}
+        command = ["/bin/sh", "-c", '"$0" -m uvtask all | head -n 1', sys.executable]
+        result = subprocess.run(command, cwd=temp_dir, env=env, capture_output=True, text=True, check=False, timeout=20)
+        assert result.stdout == "all:1 | y\n"
 
 
 class TestFailureMessages:
