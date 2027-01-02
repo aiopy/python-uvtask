@@ -166,9 +166,12 @@ class CliApplication:
             if names is not None and name not in names:
                 continue
             for key in keys:
+                script, unknown = (color_service.yellow(sanitize_terminal_text(text)) for text in (name, key))
+                if key in ScriptValueParser.KNOWN_KEYS:
+                    print(f"{color_service.bold_yellow('warning')}: ignoring '{unknown}' in script '{script}', which is not parallel", file=stderr)
+                    continue
                 similar = CommandMatcher().find_similar(key, [*ScriptValueParser.KNOWN_KEYS])
                 tip = f"; did you mean '{color_service.yellow(similar)}'?" if similar else ""
-                script, unknown = (color_service.yellow(sanitize_terminal_text(text)) for text in (name, key))
                 print(f"{color_service.bold_yellow('warning')}: ignoring unknown key '{unknown}' in script '{script}'{tip}", file=stderr)
 
     @staticmethod

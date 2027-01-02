@@ -44,13 +44,34 @@ script that is a list itself keeps its own order, and so do its [hooks](hooks.md
 
 ## When something fails
 
-If an entry fails, the others still finish, so one run shows you every problem. uvtask then names each script that failed
-and exits with the code of the first one in the list:
+The first entry that fails stops the others and what they started. uvtask says which ones it stopped, and exits with the
+code of the one that failed:
 
 ```text
 error: 'lint' failed with exit code 1: uv run ruff check .
-error: 'test' failed with exit code 1: uv run pytest
+warning: stopped 'types', 'test' because 'lint' failed
 ```
+
+An entry that is stopped gets 10 seconds to end by itself on Linux and macOS. On Windows it ends at once.
+
+To see every problem in one run, let the others finish with `ignore_fail`:
+
+```toml
+[tool.run-script]
+lint = "uv run ruff check ."
+test = "uv run pytest"
+check = { command = ["lint", "test"], parallel = true, ignore_fail = "return_non_zero" }
+```
+
+| `ignore_fail` | The other entries | Exit code after a failure |
+|---------------|-------------------|---------------------------|
+| `false`, the default | Stop | The one of the entry that failed |
+| `"return_non_zero"` | Finish | The one of the first entry in the list that failed |
+| `true` or `"return_zero"` | Finish | 0 |
+
+!!! note "Changed in January 2027"
+
+    Before, the others always finished. `ignore_fail = "return_non_zero"` does the same.
 
 ## Good to know
 

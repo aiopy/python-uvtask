@@ -1,6 +1,6 @@
 ---
 title: Configuration reference
-description: "Reference of every uvtask key in pyproject.toml: command, description, args, env, cwd, parallel and vars, with types, defaults and validation rules."
+description: "Reference of every uvtask key in pyproject.toml: command, description, args, env, cwd, parallel, ignore_fail and vars, with types, defaults and validation rules."
 ---
 
 # Configuration reference
@@ -32,6 +32,7 @@ table = { command = ["string", "list"], description = "With options", parallel =
 | `env` | table of strings | `{}` | [Environment variables](environment.md), used as they are |
 | `cwd` | string | the directory of `pyproject.toml` | [Working directory](environment.md#cwd), relative to that one |
 | `parallel` | boolean or list | `false` | [Run the entries at the same time](parallel.md). Needs a list in `command`, or is the list itself |
+| `ignore_fail` | boolean, `"return_zero"` or `"return_non_zero"` | `false` | [Let the other entries finish](parallel.md#when-something-fails) when one fails. Only for parallel scripts |
 
 A key that uvtask does not know is ignored with a warning.
 
