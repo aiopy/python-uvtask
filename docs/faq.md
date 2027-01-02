@@ -56,8 +56,8 @@ containers. If you trust the file, run uvtask from the directory that holds it. 
 
 ## My post-hook does not run
 
-It does not run when the pre-hook fails. In any other case, check the name: `post-test` or `posttest` for a script called
-`test`, and not `post_test`. The [hooks guide](hooks.md) has the details.
+It does not run when the pre-hook fails. In any other case, check the name: `post-test`, `posttest` or `post_test` for a
+script called `test`. The [hooks guide](hooks.md) has the details.
 
 ## Does it load `.env` files?
 

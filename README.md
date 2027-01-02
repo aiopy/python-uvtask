@@ -38,8 +38,10 @@ uvx uvtask check
 - **Fast.** Once installed, it adds about 25 ms to your command. [See the benchmark](#benchmark).
 - **In order or in parallel.** Chain scripts by name, or run them at once with `parallel = true`.
 - **Named arguments and variables.** `uvtask deploy --env prod`, with defaults, choices and safe quoting.
-- **Hooks.** `pre-test` and `post-test` run around `test`. The npm style, `pretest`, works too.
+- **Hooks.** `pre-test` and `post-test` run around `test`. `pretest`, as in npm, and `pre_test`, as in taskipy, work too.
 - **Cross-platform.** `env` and `cwd` per script, without shell syntax. Tested on Linux, macOS and Windows.
+- **Easy to move to.** It understands the task keys of
+  [Poe the Poet and taskipy](https://aiopy.github.io/python-uvtask/migration/).
 - **Clear errors.** It names the script that failed, suggests the command you meant and warns about misspelled keys.
 - **At home in your terminal.** Help that looks like uv's, and tab completion for Bash, Zsh, Fish and PowerShell.
 

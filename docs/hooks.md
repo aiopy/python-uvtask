@@ -1,6 +1,6 @@
 ---
 title: Pre and post hooks for pyproject.toml scripts
-description: Run uvtask scripts automatically before and after another one with pre-test and post-test, or npm-style pretest and posttest.
+description: Run uvtask scripts automatically before and after another one with pre-test and post-test, or in the style of npm or taskipy.
 ---
 
 # Hooks
@@ -20,6 +20,7 @@ post-test = "docker compose down"
 |-------|--------|-------|
 | Composer | `pre-test` | `post-test` |
 | npm | `pretest` | `posttest` |
+| taskipy | `pre_test` | `post_test` |
 
 Use one style per script. Mixing them for the same script is an error.
 

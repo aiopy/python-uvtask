@@ -461,3 +461,77 @@ class TestStartup:
         )
         result = subprocess.run([sys.executable, "-c", code], cwd=temp_dir, capture_output=True, text=True, check=False)
         assert result.stdout.strip() == "[]", result.stderr
+
+
+class TestPoeKeys:
+    def test_poe_tasks_run_under_the_uvtask_table(self, temp_dir: Path) -> None:
+        scripts = (
+            "[tool.run-script]\n"
+            'test = { cmd = "echo test", help = "Run the tests" }\n'
+            'lint.shell = "echo li && echo nt"\n'
+            'all.sequence = ["lint", { cmd = "echo inline" }, { shell = "echo in && echo line" }]\n'
+            'bare = [{ cmd = "echo first" }, "test"]\n'
+            'check.parallel = ["test", { cmd = "echo inline" }]\n'
+        )
+        write(temp_dir, scripts)
+        assert run_uvtask(temp_dir, "test", "x").stdout == "test x\n"
+        assert run_uvtask(temp_dir, "all").stdout.split() == ["li", "nt", "inline", "in", "line"]
+        assert run_uvtask(temp_dir, "bare").stdout.split() == ["first", "test"]
+        result = run_uvtask(temp_dir, "check")
+        assert (result.returncode, result.stderr) == (0, "")
+        assert sorted(result.stdout.splitlines()) == ["check:2 | inline", "test    | test"]
+        result = run_uvtask(temp_dir, "--help")
+        assert "Run the tests" in result.stdout
+        assert "warning" not in result.stderr
+        assert "Commands, run in parallel:\n  test\n  echo inline\n" in run_uvtask(temp_dir, "help", "check").stdout
+
+    @pytest.mark.parametrize("key", ["cmd", "shell"])
+    def test_a_command_is_not_the_name_of_a_script(self, temp_dir: Path, key: str) -> None:
+        scripts = f'[tool.run-script]\nhostname = "echo WRONG"\na.{key} = "hostname"\nb = [{{ {key} = "hostname" }}]\nc.command = "hostname"\n'
+        write(temp_dir, scripts)
+        for name in ("a", "b"):
+            result = run_uvtask(temp_dir, name)
+            assert (result.returncode, "WRONG" in result.stdout) == (0, False)
+        assert run_uvtask(temp_dir, "c").stdout.strip() == "WRONG"
+
+    def test_the_lines_of_cmd_are_one_command(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\na.cmd = """\necho one   # a comment\n  two\n\n  # another\n  three#3\n"""\n')
+        result = run_uvtask(temp_dir, "a", "four")
+        assert (result.returncode, result.stdout.split()) == (0, ["one", "two", "three#3", "four"])
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            ('{ cmd = "a", command = "b" }', "use only one of 'command' and 'cmd'"),
+            ('{ sequence = ["a"], parallel = ["b"] }', "use only one of 'sequence' and 'parallel'"),
+            ('{ cmd = "a", help = "b", description = "c" }', "use only one of 'description' and 'help'"),
+            ('{ cmd = ["a"] }', "'cmd' must be a string"),
+            ('{ sequence = "a" }', "'sequence' must be a list"),
+            ('{ cmd = "a", help = 1 }', "'help' must be a string"),
+            ('{ cmd = "a", parallel = true }', "'parallel' needs a list"),
+            ('[{ cmd = "a", env = {} }]', "list entries must be"),
+            ('[{ script = "a:b" }]', "list entries must be"),
+            ('{ parallel = ["a", ["b"]] }', "list entries must be"),
+            ('{ script = "a:b" }', "table is missing a 'command' key"),
+        ],
+    )
+    def test_wrong_values_are_config_errors(self, temp_dir: Path, value: str, message: str) -> None:
+        result = run_uvtask(write(temp_dir, f"[tool.run-script]\na = {value}\n"), "a")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert f"Invalid script value for 'a': {message}" in result.stderr
+
+
+class TestTaskipyHooks:
+    def test_run_around_the_script_and_are_left_out_of_the_help(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre_test = "echo PRE"\ntest = { cmd = "echo TEST", help = "Run" }\npost_test = "echo POST"\nall = ["test"]\n')
+        for name in ("test", "all"):
+            assert run_uvtask(temp_dir, name).stdout.split() == ["PRE", "TEST", "POST"]
+        assert run_uvtask(temp_dir, "--no-hooks", "test").stdout.split() == ["TEST"]
+        assert run_uvtask(temp_dir, "pre_test").stdout.split() == ["PRE"]
+        assert "pre_test" not in run_uvtask(temp_dir, "--help").stdout
+
+    def test_cannot_be_mixed_with_another_style(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre_test = "echo PRE"\npre-test = "echo PRE"\ntest = "echo TEST"\n')
+        result = run_uvtask(temp_dir, "test")
+        assert (result.returncode, result.stdout) == (1, "")
+        assert "Composer-style (pre-test, post-test), taskipy-style (pre_test, post_test)" in result.stderr

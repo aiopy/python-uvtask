@@ -171,7 +171,7 @@ for pathname in ['./build', './*.egg-info']:
 
     def test_parse_list_with_non_string_entry(self) -> None:
         with pytest.raises(ValueError, match="list entries must be strings"):
-            ScriptValueParser.parse("test", ["echo hello", 123])  # ty: ignore[invalid-argument-type]
+            ScriptValueParser.parse("test", ["echo hello", 123])
 
     def test_parse_dict_with_non_string_description(self) -> None:
         with pytest.raises(ValueError, match="'description' must be a string"):
@@ -223,3 +223,21 @@ class TestVersionLoader:
         reader = PyProjectReader(pyproject_path)
         loader = VersionLoader(reader)
         assert loader.get_version() == "unknown"
+
+
+class TestCmdLines:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("echo  a # b", "echo  a # b"),
+            ("echo a\n  b", "echo a   b"),
+            ("echo a \\\n b", "echo a   b"),
+            ("echo 'a\n# b' \"c\n# \\\" d\"\n e", "echo 'a\n# b' \"c\n# \\\" d\"  e"),
+            ("echo a#b \\# c\n d # e", "echo a#b \\# c  d"),
+            ("echo it\\'s\n  # don't\n  fine", "echo it\\'s      fine"),
+        ],
+    )
+    def test_are_joined_without_comments(self, text: str, expected: str) -> None:
+        command, _ = ScriptValueParser.parse("a", {"cmd": text})
+        assert command == expected
+        assert ScriptValueParser.parse("a", {"shell": text})[0] == text

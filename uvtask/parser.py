@@ -175,4 +175,6 @@ class ArgumentParserBuilder:
                 return True
             if script_name in (f"pre{cmd_name}", f"post{cmd_name}"):
                 return True
+            if script_name in (f"pre_{cmd_name}", f"post_{cmd_name}"):
+                return True
         return False
