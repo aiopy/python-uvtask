@@ -26,11 +26,13 @@ class ArgvParser:
         self._argv = argv_list if argv_list is not None else argv
 
     def info_option(self) -> str | None:
-        """Return "help" or "version" when that option comes before any command name."""
+        """Return "help", "version" or "completion" when that option comes before any command name."""
         skip_next = False
         for arg in self._argv[1:]:
             if skip_next:
                 skip_next = False
+            elif arg.split("=", 1)[0] == "--completion":
+                return "completion"
             elif arg == "--color":
                 skip_next = True
             elif arg == "--help" or _is_short_flags(arg, "h"):
@@ -96,6 +98,7 @@ class ArgumentParserBuilder:
 
     def build_main_parser(self) -> CustomArgumentParser:
         # argparse is only needed for help, --version and usage errors, never to run a script.
+        from uvtask.completion import SHELL_SCRIPTS, CompletionAction  # noqa: PLC0415
         from uvtask.formatters import CustomArgumentParser, LazyVersionAction  # noqa: PLC0415
 
         parser = CustomArgumentParser(
@@ -134,6 +137,13 @@ class ArgumentParserBuilder:
             help="Control the use of color in output [possible values: auto, always, never]",
         )
         parser.add_argument(
+            "--completion",
+            action=CompletionAction,
+            choices=tuple(SHELL_SCRIPTS),
+            metavar="<SHELL>",
+            help=f"Print the script that sets up tab completion [possible values: {', '.join(SHELL_SCRIPTS)}]",
+        )
+        parser.add_argument(
             "-V",
             "--version",
             action=LazyVersionAction,
@@ -146,7 +156,7 @@ class ArgumentParserBuilder:
         subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
 
         for script_name, script_command in scripts.items():
-            if self._is_hook(script_name, scripts):
+            if self.is_hook(script_name, scripts):
                 continue
 
             help_text = sanitize_terminal_text(script_descriptions.get(script_name, f"Run {script_name}"))
@@ -157,7 +167,7 @@ class ArgumentParserBuilder:
         help_parser.add_argument("command_name", nargs="?", help="The command to show help for")
 
     @staticmethod
-    def _is_hook(script_name: str, all_scripts: ScriptsMapping) -> bool:
+    def is_hook(script_name: str, all_scripts: ScriptsMapping) -> bool:
         for cmd_name in all_scripts.keys():
             if cmd_name == script_name:
                 continue

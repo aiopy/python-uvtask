@@ -197,6 +197,20 @@ uvx uvtask celery-call example -k '{"kwarg": "value"}'
 Values with spaces and JSON are quoted correctly for the shell on both Unix and Windows, also for `.cmd` programs such
 as `npm`. On Windows, arguments cannot contain line breaks.
 
+### Tab completion
+
+Complete script names and options with the Tab key. Install `uvtask` with `uv tool install uvtask`, then add one line to
+the configuration of your shell:
+
+| Shell | File | Line |
+|-------|------|------|
+| Bash | `~/.bashrc` | `eval "$(uvtask --completion bash)"` |
+| Zsh | `~/.zshrc` | `eval "$(uvtask --completion zsh)"` |
+| Fish | `~/.config/fish/config.fish` | `uvtask --completion fish \| source` |
+| PowerShell | `$PROFILE` | `uvtask --completion powershell \| Out-String \| Invoke-Expression` |
+
+After a script name, Tab completes file names.
+
 ### Namespaced commands
 
 Use colons to group related commands:
@@ -216,6 +230,7 @@ static-analysis = { command = ["static-analysis:linter", "static-analysis:types"
 | `-v` / `--verbose` | Show command and exit codes (stackable) |
 | `--no-hooks` / `--ignore-scripts` | Skip pre/post hooks |
 | `--color` | Control color output: `auto`, `always`, or `never` |
+| `--completion` | Print the script that sets up tab completion: `bash`, `zsh`, `fish` or `powershell` |
 | `help [command]` | Show the `description` of a command and what it runs |
 | `-V` / `--version` | Print version |
 | `-h` / `--help` | Print general help |
