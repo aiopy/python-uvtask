@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from uvtask.formatters import CustomArgumentParser
 
 COLOR_CHOICES = ("auto", "always", "never")
+MIGRATION_TOOLS = ("just",)
 
 
 def _is_short_flags(arg: str, last: str = "") -> bool:
@@ -26,13 +27,15 @@ class ArgvParser:
         self._argv = argv_list if argv_list is not None else argv
 
     def info_option(self) -> str | None:
-        """Return "help", "version" or "completion" when that option comes before any command name."""
+        """Return "help", "version", "completion" or "migrate" when that option comes before any command name."""
         skip_next = False
         for arg in self._argv[1:]:
             if skip_next:
                 skip_next = False
             elif arg.split("=", 1)[0] == "--completion":
                 return "completion"
+            elif arg.split("=", 1)[0] in ("--migrate", "--write"):
+                return "migrate"
             elif arg == "--color":
                 skip_next = True
             elif arg == "--help" or _is_short_flags(arg, "h"):
@@ -142,6 +145,17 @@ class ArgumentParserBuilder:
             choices=tuple(SHELL_SCRIPTS),
             metavar="<SHELL>",
             help=f"Print the script that sets up tab completion [possible values: {', '.join(SHELL_SCRIPTS)}]",
+        )
+        parser.add_argument(
+            "--migrate",
+            choices=MIGRATION_TOOLS,
+            metavar="<TOOL>",
+            help=f"Print the scripts that replace the tasks of another tool [possible values: {', '.join(MIGRATION_TOOLS)}]",
+        )
+        parser.add_argument(
+            "--write",
+            action="store_true",
+            help="With --migrate, add the scripts to pyproject.toml",
         )
         parser.add_argument(
             "-V",

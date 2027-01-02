@@ -121,7 +121,7 @@ Key facts:
 ]
 "Compare" = [
     { "comparison.md" = "uvtask, Poe the Poet, taskipy, Hatch, just and make" },
-    { "migration.md" = "Move from Poe the Poet, taskipy, npm, Composer or make" },
+    { "migration.md" = "Convert a justfile, or move from Poe the Poet, taskipy, npm, Composer or make" },
 ]
 "Optional" = [
     { "faq.md" = "Common questions and error messages" },

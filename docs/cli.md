@@ -30,6 +30,8 @@ Options go before the name of the script. Everything after it is for the script:
 | `--no-hooks`, `--ignore-scripts` | Skip the [hooks](hooks.md) |
 | `--color <WHEN>` | Use color: `auto` (default), `always` or `never` |
 | `--completion <SHELL>` | Print the script that sets up [tab completion](completion.md): `bash`, `zsh`, `fish` or `powershell` |
+| `--migrate <TOOL>` | Print the scripts that replace the tasks of another tool: [`just`](migration.md#from-just) |
+| `--write` | With `--migrate`, add them to `pyproject.toml` |
 | `-V`, `--version` | Print the version |
 | `-h`, `--help` | Print the help |
 

@@ -1,12 +1,86 @@
 ---
-title: Migrate to uvtask from Poe the Poet, taskipy, npm, Composer or make
-description: How to translate tasks from Poe the Poet, taskipy, npm scripts, Composer scripts and Makefiles to uvtask scripts in pyproject.toml.
+title: Migrate to uvtask from just, Poe the Poet, taskipy, npm, Composer or make
+description: How to convert a justfile to uvtask scripts with one command, and how to translate tasks from Poe the Poet, taskipy, npm, Composer and make.
 ---
 
 # Migrate to uvtask
 
-The names are almost all that changes. Both tools can live in the same `pyproject.toml` while you move, because each one
-reads its own table.
+uvtask converts a [justfile](#from-just) for you. From the other tools, the names are almost all that changes. The tasks
+of two tools can live in the same `pyproject.toml` while you move, because each one reads its own table.
+
+## From just
+
+uvtask reads the `justfile` and prints the scripts that replace its recipes:
+
+```shell
+uvtask --migrate just
+```
+
+It changes nothing until you add `--write`, which puts them in `pyproject.toml` and leaves the rest of the file as it is:
+
+```shell
+uvtask --migrate just --write
+```
+
+It needs `just`, which does the reading. No recipe runs. If `just` is not installed, borrow it with
+`uvx --with rust-just uvtask --migrate just`.
+
+This `justfile`:
+
+```just
+paths := "src tests"
+
+# Check the code
+lint:
+    uv run ruff check {{paths}}
+
+# Run the tests
+test *args: lint
+    uv run pytest {{args}}
+
+deploy target="staging":
+    ./deploy.sh {{target}}
+```
+
+becomes:
+
+```toml
+[tool.uvtask.vars]
+paths = "src tests"
+
+[tool.run-script]
+lint = { command = "uv run ruff check {paths}", description = "Check the code" }
+pre-test = ["lint"]
+test = { command = "uv run pytest", description = "Run the tests" }
+deploy = { command = "./deploy.sh {target}", args = { target = "staging" } }
+```
+
+| just | uvtask |
+|------|--------|
+| Dependencies, aliases | Entries of a [list](scripts.md#chain-scripts). A [pre-hook](hooks.md), if the recipe takes `*args` that they must not get |
+| `target`, `target="x"` | A [named argument](arguments.md#named-arguments): `just deploy prod` becomes `uvtask deploy --target prod` |
+| `*args`, `+args`, `args=""` | [Forwarded arguments](arguments.md): `uvtask test -x`. uvtask does not check that `+args` gets one |
+| Variables with a fixed value | [Variables](variables.md), or [`env`](environment.md) if they are exported |
+| `` `command` ``, `env("NAME")` | `$(command)` and `${NAME}` in the command |
+| `[working-directory]`, `[parallel]` | `cwd` and `parallel` |
+| `bash`, `sh` or `python` recipes | `bash -c '...'` and so on |
+| `@` and `-` before a command | Nothing, because uvtask does not print commands, and <code>&#124;&#124; true</code> |
+
+A recipe that cannot work the same way is left out, and so are the ones that depend on it. uvtask says which ones and
+why, so you can write them yourself. These are the usual reasons:
+
+- It asks for confirmation, or runs in the directory where you call it (`[no-cd]`).
+- It has a condition that depends on an argument, or uses a function of `just` such as `os()`.
+- It is a script for another language. Move it to a file and run that.
+- It is in a module.
+
+Check these yourself:
+
+- uvtask does not load `.env` files. Write `uv run --env-file .env`.
+- If two dependencies need the same third one, it runs twice. `just` runs it once.
+- `just` only shows the recipes for the system where you run it, such as `[macos]`.
+- The result has the same shell syntax as the recipes. On Windows uvtask uses `cmd.exe`, where `$(...)`, `sh -c` and
+  multiline commands do not work.
 
 ## From Poe the Poet
 

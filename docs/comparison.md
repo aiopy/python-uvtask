@@ -32,7 +32,8 @@ Checked in January 2027 against the documentation of each project. If something 
   `.env` files or a graph of dependencies.
 - **[taskipy](https://github.com/taskipy/taskipy)**: you already use it and it does what you need.
 - **[Hatch](https://hatch.pypa.io/)**: Hatch already manages your environments.
-- **[just](https://just.systems/)**: your project is not only Python and everyone can install a binary.
+- **[just](https://just.systems/)**: your project is not only Python and everyone can install a binary. If that
+  changes, [uvtask converts the justfile](migration.md#from-just).
 - **make**: you build files from other files.
 - **`uv run` alone**: you have one or two short commands.
 

@@ -57,6 +57,7 @@ class TestCandidates:
             ("-", ["lint"], []),
             ("", ["--color"], ["auto\t", "always\t", "never\t"]),
             ("", ["--completion"], [f"{shell}\t" for shell in SHELL_SCRIPTS]),
+            ("", ["--migrate"], ["just\t"]),
         ],
     )
     def test_depend_on_the_words_before(self, temp_dir: Path, current: str, words: list[str], expected: list[str]) -> None:
