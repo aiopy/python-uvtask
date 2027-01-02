@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from os import chdir, getcwd
-from sys import exit, stderr
+from sys import argv, exit, stderr
 from tomllib import TOMLDecodeError
 from typing import TYPE_CHECKING, NoReturn
 
@@ -50,7 +50,7 @@ class CliApplication:
 
     def run(self) -> None:
         info_option = self._argv_parser.info_option()
-        if info_option == "version":
+        if info_option in ("version", "completion"):
             self._parser_builder.build_main_parser().parse_args()
 
         project_root = self._find_project_root(info_option)
@@ -92,6 +92,21 @@ class CliApplication:
             self._warn_unknown_keys({command_name, *script_names([*pre_steps, *main_commands, *post_steps])})
 
         self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count, options)
+
+    def complete(self, current: str, words: list[str]) -> None:
+        """Print what can be typed in place of the current word, given the words before it."""
+        from uvtask.completion import Completer, print_candidates  # noqa: PLC0415
+
+        scripts: ScriptsMapping = {}
+        descriptions: dict[str, str] = {}
+        try:
+            project_root = find_project_root(getcwd())
+            if project_root is not None:
+                chdir(project_root)
+                scripts, descriptions = self._script_loader.load_scripts_with_descriptions()
+        except (OSError, UntrustedProjectError, ValueError):
+            pass  # Running a command reports it. Here it would end up in the middle of the prompt.
+        print_candidates(Completer(self._parser_builder).complete(current, words, scripts, descriptions))
 
     def _find_project_root(self, info_option: str | None) -> str:
         try:
@@ -197,4 +212,7 @@ app = CliApplication(
 
 
 def main() -> None:
-    app.run()
+    if len(argv) > 1 and argv[1].startswith("--complete="):
+        app.complete(argv[1].split("=", 1)[1], argv[2:])
+    else:
+        app.run()

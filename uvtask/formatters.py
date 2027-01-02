@@ -30,10 +30,11 @@ class OptionSorter:
         "--color": 2,
         "--no-hooks": 3,
         "--ignore-scripts": 3,
-        "-V": 4,
-        "--version": 4,
-        "-h": 5,
-        "--help": 5,
+        "--completion": 4,
+        "-V": 5,
+        "--version": 5,
+        "-h": 6,
+        "--help": 6,
     }
 
     @classmethod
