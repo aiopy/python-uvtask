@@ -118,6 +118,8 @@ class AnsiColorFormatter:
     RED = "\x1b[31m"
     GREEN = "\x1b[32m"
     YELLOW = "\x1b[33m"
+    BLUE = "\x1b[34m"
+    MAGENTA = "\x1b[35m"
     CYAN = "\x1b[36m"
 
     STYLES: ClassVar[dict[str, str]] = {
@@ -129,6 +131,8 @@ class AnsiColorFormatter:
         "yellow": YELLOW,
         "bold_yellow": f"{BOLD}{YELLOW}",
         "green": GREEN,
+        "blue": BLUE,
+        "magenta": MAGENTA,
     }
 
     def format(self, text: str, style: str) -> str:

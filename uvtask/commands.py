@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from itertools import chain
 from shlex import join as shlex_join
 from sys import exit, platform, stderr
@@ -70,11 +70,32 @@ class ScriptRun(NamedTuple):
     post_hooks: list[Step]
 
 
-Step: TypeAlias = "Command | ScriptRun"
+class Branch(NamedTuple):
+    """One of the entries that run at the same time."""
+
+    label: str
+    steps: list[Step]
 
 
-def _count_commands(steps: list[Step]) -> int:
-    return sum(1 if isinstance(step, Command) else sum(_count_commands(part) for part in step) for step in steps)
+class ParallelRun(NamedTuple):
+    branches: list[Branch]
+
+
+Step: TypeAlias = "Command | ScriptRun | ParallelRun"
+
+
+def _flatten(steps: Iterable[Step]) -> Iterator[Command]:
+    for step in steps:
+        if isinstance(step, Command):
+            yield step
+        elif isinstance(step, ParallelRun):
+            yield from _flatten(chain.from_iterable(branch.steps for branch in step.branches))
+        else:
+            yield from _flatten(chain(*step))
+
+
+def _count_commands(steps: Iterable[Step]) -> int:
+    return sum(1 for _ in _flatten(steps))
 
 
 def _merge_options(path: Iterable[str], options: OptionsMapping) -> ScriptOptions:
@@ -90,10 +111,7 @@ def _merge_options(path: Iterable[str], options: OptionsMapping) -> ScriptOption
 
 def script_names(steps: Iterable[Step]) -> set[str]:
     """Return the names of all the scripts that take part in the steps."""
-    names: set[str] = set()
-    for step in steps:
-        names.update(step.path if isinstance(step, Command) else script_names(chain(*step)))
-    return names
+    return {name for command in _flatten(steps) for name in command.path}
 
 
 def _append_args(command: str, script_args: str) -> str:
@@ -113,27 +131,47 @@ class CommandResolver:
         path: list[str],
         script_args: str = "",
         with_hooks: bool = True,
+        options: OptionsMapping | None = None,
     ) -> list[Step]:
         if not isinstance(script, str | list):
             raise ValueError(f"Invalid script format: expected a string or a list of strings, got {script!r}")
 
+        options = options or {}
+        name = path[-1] if path else ""
+        branches: list[Branch] = []
         steps: list[Step] = []
-        for entry in [script] if isinstance(script, str) else script:
+        for position, entry in enumerate([script] if isinstance(script, str) else script, start=1):
             # `pytest = "pytest"` can only mean the program, not the script itself.
-            runs_own_program = isinstance(script, str) and path[-1:] == [entry]
+            runs_own_program = isinstance(script, str) and name == entry
+            entry_steps: list[Step]
             if entry in all_scripts and not runs_own_program:
-                steps.extend(self._resolve_reference(entry, all_scripts, path, script_args, with_hooks))
+                entry_steps = self._resolve_reference(entry, all_scripts, path, script_args, with_hooks, options)
+                branches.append(Branch(entry, entry_steps))
             else:
-                if platform == "win32" and "\n" in entry.strip():
-                    raise ValueError(
-                        f"'{path[-1] if path else entry}' has a multiline command, and cmd.exe runs only its first line; use a list of commands instead"
-                    )
-                steps.append(Command(_append_args(entry, script_args), entry, path))
+                entry_steps = [self._build_command(entry, path, script_args)]
+                branches.append(Branch(f"{name}:{position}", entry_steps))
+            steps.extend(entry_steps)
             if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
                 raise ValueError(f"'{path[0] if path else entry}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
+        if name in options and options[name].parallel:
+            return [ParallelRun(branches)]
         return steps
 
-    def _resolve_reference(self, name: str, all_scripts: ScriptsMapping, path: list[str], script_args: str, with_hooks: bool) -> list[Step]:
+    @staticmethod
+    def _build_command(entry: str, path: list[str], script_args: str) -> Command:
+        if platform == "win32" and "\n" in entry.strip():
+            raise ValueError(f"'{path[-1] if path else entry}' has a multiline command, and cmd.exe runs only its first line; use a list of commands instead")
+        return Command(_append_args(entry, script_args), entry, path)
+
+    def _resolve_reference(
+        self,
+        name: str,
+        all_scripts: ScriptsMapping,
+        path: list[str],
+        script_args: str,
+        with_hooks: bool,
+        options: OptionsMapping,
+    ) -> list[Step]:
         if name in path:
             raise ValueError(f"Circular reference detected: {' -> '.join(path)} -> {name}")
 
@@ -143,21 +181,21 @@ class CommandResolver:
             raise ValueError(f"'{name}' is nested more than {MAX_RESOLUTION_DEPTH} references deep")
 
         child_path = [*path, name]
-        commands = self.resolve(all_scripts[name], all_scripts, child_path, script_args, with_hooks)
+        commands = self.resolve(all_scripts[name], all_scripts, child_path, script_args, with_hooks, options)
         pre_hooks, post_hooks = self._discoverer.discover(name, all_scripts) if with_hooks else ([], [])
         if not pre_hooks and not post_hooks:
             return commands
         return [
             ScriptRun(
-                self.resolve_hooks(pre_hooks, all_scripts, child_path),
+                self.resolve_hooks(pre_hooks, all_scripts, child_path, options),
                 commands,
-                self.resolve_hooks(post_hooks, all_scripts, child_path),
+                self.resolve_hooks(post_hooks, all_scripts, child_path, options),
             )
         ]
 
-    def resolve_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, path: list[str]) -> list[Step]:
+    def resolve_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, path: list[str], options: OptionsMapping | None = None) -> list[Step]:
         # Hooks never receive the forwarded arguments.
-        return [step for hook in hooks for step in self.resolve(all_scripts[hook], all_scripts, [*path, hook])]
+        return [step for hook in hooks for step in self.resolve(all_scripts[hook], all_scripts, [*path, hook], options=options)]
 
 
 class UnsupportedArgumentError(Exception):
@@ -199,12 +237,13 @@ class CommandBuilder:
         all_scripts: ScriptsMapping | None = None,
         command_name: str | None = None,
         with_hooks: bool = True,
+        options: OptionsMapping | None = None,
     ) -> list[Step]:
         path = [command_name] if command_name is not None else []
-        return self._resolver.resolve(script, all_scripts or {}, path, _join_script_args(script_args), with_hooks)
+        return self._resolver.resolve(script, all_scripts or {}, path, _join_script_args(script_args), with_hooks, options)
 
-    def build_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, command_name: str) -> list[Step]:
-        return self._resolver.resolve_hooks(hooks, all_scripts, [command_name])
+    def build_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, command_name: str, options: OptionsMapping | None = None) -> list[Step]:
+        return self._resolver.resolve_hooks(hooks, all_scripts, [command_name], options)
 
 
 class HelpCommandHandler:
@@ -217,9 +256,10 @@ class HelpCommandHandler:
         scripts: ScriptsMapping,
         script_descriptions: dict[str, str],
         parser: CustomArgumentParser,
+        options: OptionsMapping | None = None,
     ) -> None:
         if help_command_name:
-            self._show_command_help(help_command_name, scripts, script_descriptions)
+            self._show_command_help(help_command_name, scripts, script_descriptions, options or {})
         else:
             self._show_general_help(parser)
 
@@ -269,9 +309,10 @@ class HelpCommandHandler:
             )
         print(example_cmd)
 
-    def _print_commands(self, script: str | list[str]) -> None:
+    def _print_commands(self, script: str | list[str], parallel: bool) -> None:
         commands = [script] if isinstance(script, str) else script
-        print(color_service.bold_green("Command:" if len(commands) == 1 else "Commands:"))
+        title = "Command:" if len(commands) == 1 else "Commands, run in parallel:" if parallel else "Commands:"
+        print(color_service.bold_green(title))
         for command in commands:
             for line in sanitize_terminal_text(command).strip().splitlines():
                 print(f"  {line}")
@@ -290,12 +331,12 @@ class HelpCommandHandler:
         print(f"Use `{help_cmd_text}` for more information on a specific command.")
         print()
 
-    def _show_command_help(self, command_name: str, scripts: ScriptsMapping, script_descriptions: dict[str, str]) -> None:
+    def _show_command_help(self, command_name: str, scripts: ScriptsMapping, script_descriptions: dict[str, str], options: OptionsMapping) -> None:
         self._validate_command_exists(command_name, scripts)
         preference_manager.set_output_stream("stdout")
         self._print_description_or_example(command_name, scripts, script_descriptions)
         print()
-        self._print_commands(scripts[command_name])
+        self._print_commands(scripts[command_name], command_name in options and options[command_name].parallel)
         self._print_usage_info(command_name)
         exit(0)
 
@@ -336,14 +377,43 @@ class CommandExecutorOrchestrator:
         self._verbose = verbose_output or VerboseOutputHandler()
         self._reports_failures = False
         self._options: OptionsMapping = {}
+        self._failures: list[tuple[Command, int]] | None = None
 
     def _run_step(self, step: Step, quiet_count: int, verbose_count: int) -> int:
         if isinstance(step, Command):
             exit_code = self._executor.execute(step, quiet_count, verbose_count, _merge_options(step.path, self._options))
             if self._reports_failures and quiet_count < 2:
-                _print_failure(step, exit_code)
+                self._report_failure(step, exit_code)
             return exit_code
+        if isinstance(step, ParallelRun):
+            return self._run_parallel(step, quiet_count, verbose_count)
         return self._run_script(step, quiet_count, verbose_count)
+
+    def _report_failure(self, command: Command, exit_code: int) -> None:
+        if self._failures is None:
+            _print_failure(command, exit_code)
+        else:
+            self._failures.append((command, exit_code))
+
+    def _run_parallel(self, step: ParallelRun, quiet_count: int, verbose_count: int) -> int:
+        from uvtask.parallel import run_branches  # noqa: PLC0415
+
+        # Kept until the end, or the output of the other branches would bury them.
+        failures: list[list[tuple[Command, int]]] = [[] for _ in step.branches]
+
+        def run_branch(index: int, executor: CommandExecutor) -> int:
+            orchestrator = CommandExecutorOrchestrator(executor, BranchVerboseOutputHandler())
+            orchestrator._options = self._options
+            orchestrator._reports_failures = self._reports_failures
+            orchestrator._failures = failures[index]
+            return orchestrator._execute_main_commands(step.branches[index].steps, quiet_count, verbose_count)
+
+        exit_codes, stop_code = run_branches([branch.label for branch in step.branches], run_branch, self._executor)
+        if stop_code is not None:
+            return stop_code
+        for command, exit_code in chain.from_iterable(failures):
+            self._report_failure(command, exit_code)
+        return next((exit_code for exit_code in exit_codes if exit_code != 0), 0)
 
     def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
         exit_code = self._execute_pre_hooks(script.pre_hooks, quiet_count, verbose_count)
@@ -363,11 +433,7 @@ class CommandExecutorOrchestrator:
     def _execute_main_commands(self, main_commands: list[Step], quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
         main_exit_code = 0
         for i, main_command in enumerate(main_commands):
-            if verbose_count > 0 and len(main_commands) > 1:
-                print(
-                    color_service.bold_green(f"Executing command {i + 1}/{len(main_commands)}"),
-                    file=stderr,
-                )
+            self._verbose.show_progress(i + 1, len(main_commands), verbose_count)
             if replace_process and isinstance(main_command, Command) and i == len(main_commands) - 1:
                 self._executor.replace_process(main_command, _merge_options(main_command.path, self._options))
             exit_code = self._run_step(main_command, quiet_count, verbose_count)
@@ -431,6 +497,11 @@ class VerboseOutputHandler:
             print("", file=stderr)
 
     @staticmethod
+    def show_progress(position: int, total: int, verbose_count: int) -> None:
+        if verbose_count > 0 and total > 1:
+            print(color_service.bold_green(f"Executing command {position}/{total}"), file=stderr)
+
+    @staticmethod
     def show_hook_failure(hook_type: str, exit_code: int, verbose_count: int) -> None:
         if verbose_count > 0:
             print(color_service.bold_red(f"{hook_type} failed with exit code {exit_code}"), file=stderr)
@@ -447,3 +518,19 @@ class VerboseOutputHandler:
                 color_service.bold_green(f"Final exit code: {exit_code}") if exit_code == 0 else color_service.bold_red(f"Final exit code: {exit_code}")
             )
             print(final_exit_text, file=stderr)
+
+
+class BranchVerboseOutputHandler(VerboseOutputHandler):
+    """Leaves out the messages that do not tell which of the parallel scripts they are about."""
+
+    @staticmethod
+    def show_progress(position: int, total: int, verbose_count: int) -> None:
+        pass
+
+    @staticmethod
+    def show_hook_failure(hook_type: str, exit_code: int, verbose_count: int) -> None:
+        pass
+
+    @staticmethod
+    def show_command_failure(exit_code: int, verbose_count: int) -> None:
+        pass

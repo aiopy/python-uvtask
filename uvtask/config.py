@@ -39,7 +39,7 @@ class PyProjectReader:
 
 
 class ScriptValueParser:
-    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd")
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description", "env", "cwd", "parallel")
 
     @staticmethod
     def unknown_keys(script_value: object) -> list[str]:
@@ -86,7 +86,12 @@ class ScriptValueParser:
         cwd = script_value.get("cwd")
         if cwd is not None and (not isinstance(cwd, str) or not cwd or "\0" in cwd):
             raise ValueError(f"Invalid script value for '{script_name}': 'cwd' must be the path of a directory")
-        return ScriptOptions(env, cwd)
+        parallel = script_value.get("parallel", False)
+        if not isinstance(parallel, bool):
+            raise ValueError(f"Invalid script value for '{script_name}': 'parallel' must be true or false")
+        if parallel and not isinstance(script_value.get("command"), list):
+            raise ValueError(f"Invalid script value for '{script_name}': 'parallel' needs a list of commands")
+        return ScriptOptions(env, cwd, parallel)
 
 
 def _require_table(value: object, name: str) -> dict:

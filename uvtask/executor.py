@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from sys import stderr
 
 from uvtask.colors import color_service, preference_manager
@@ -27,10 +28,10 @@ def _reset_for_exec(descriptors: list[str]) -> None:
             pass  # The one that listed the directory is already closed.
 
 
-def _build_env(options: ScriptOptions) -> dict[str, str] | None:
-    if not options.env:
+def build_env(options: ScriptOptions, defaults: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    if not options.env and not defaults:
         return None
-    env = os.environ.copy()
+    env = {**os.environ, **(defaults or {})}
     for name, value in options.env.items():
         # Windows ignores the case of the names, and os.environ holds them in upper case.
         env[name.upper() if os.name == "nt" else name] = value
@@ -46,14 +47,17 @@ class CommandExecutor:
     commands._join_script_args before they reach this point.
     """
 
+    def _log(self, text: str) -> None:
+        print(text, file=stderr)
+
     def _print_verbose_command(self, command: str, cwd: str | None) -> None:
         text = f"Running: {command}" if cwd is None else f"Running in {cwd}: {command}"
         cmd_text = color_service.bold_teal(text) if preference_manager.supports_color() else text
-        print(cmd_text, file=stderr)
+        self._log(cmd_text)
 
     def _print_verbose_exit_code(self, exit_code: int) -> None:
         exit_text = color_service.bold_green(f"Exit code: {exit_code}") if exit_code == 0 else color_service.bold_red(f"Exit code: {exit_code}")
-        print(exit_text, file=stderr)
+        self._log(exit_text)
 
     def replace_process(self, command: str, options: ScriptOptions = _NO_OPTIONS) -> None:
         """Turn this process into the command, or return when the platform cannot do it.
@@ -78,32 +82,20 @@ class CommandExecutor:
         # See the class docstring for why a shell is intended here.
         os.execv(_SHELL, [_SHELL, "-c", command])  # nosec B606
 
-    def _execute_quiet(self, command: str, quiet_count: int, verbose_count: int, options: ScriptOptions) -> int:
+    def _run(self, command: str, quiet_count: int, options: ScriptOptions) -> int:
+        # subprocess is slow to load, and replace_process does not need it.
         from subprocess import DEVNULL, run  # noqa: PLC0415  # nosec B404
 
         # See the class docstring for why shell=True is intended here.
-        result = run(
+        return run(
             command,
             shell=True,
             check=False,
             stdout=DEVNULL if quiet_count >= 1 else None,
             stderr=DEVNULL if quiet_count >= 2 else None,
-            env=_build_env(options),
+            env=build_env(options),
             cwd=options.cwd,
-        )  # nosec B602
-        if verbose_count > 0:
-            self._print_verbose_exit_code(result.returncode)
-        return result.returncode
-
-    def _execute_normal(self, command: str, verbose_count: int, options: ScriptOptions) -> int:
-        # subprocess is slow to load, and replace_process does not need it.
-        from subprocess import run  # noqa: PLC0415  # nosec B404
-
-        # See the class docstring for why shell=True is intended here.
-        result = run(command, check=False, shell=True, env=_build_env(options), cwd=options.cwd)  # nosec B602
-        if verbose_count > 0:
-            self._print_verbose_exit_code(result.returncode)
-        return result.returncode
+        ).returncode  # nosec B602
 
     def execute(
         self,
@@ -114,15 +106,16 @@ class CommandExecutor:
     ) -> int:
         if options.cwd is not None and not os.path.isdir(options.cwd):
             if quiet_count < 2:
-                print(f"{color_service.bold_red('error')}: '{sanitize_terminal_text(options.cwd)}' is not a directory", file=stderr)
+                self._log(f"{color_service.bold_red('error')}: '{sanitize_terminal_text(options.cwd)}' is not a directory")
             return 1
         try:
             if verbose_count > 0:
                 self._print_verbose_command(command, options.cwd)
 
-            if quiet_count > 0:
-                return self._execute_quiet(command, quiet_count, verbose_count, options)
-            return self._execute_normal(command, verbose_count, options)
+            exit_code = self._run(command, quiet_count, options)
+            if verbose_count > 0:
+                self._print_verbose_exit_code(exit_code)
+            return exit_code
         except KeyboardInterrupt:
             if verbose_count > 0:
                 print(color_service.bold_red("Interrupted by user"), file=stderr)
