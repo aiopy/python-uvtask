@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from tomllib import loads
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from uvtask.types import ScriptsMapping
 
@@ -39,6 +39,14 @@ class PyProjectReader:
 
 
 class ScriptValueParser:
+    KNOWN_KEYS: ClassVar[tuple[str, ...]] = ("command", "description")
+
+    @staticmethod
+    def unknown_keys(script_value: object) -> list[str]:
+        if not isinstance(script_value, dict):
+            return []
+        return [key for key in script_value if key not in ScriptValueParser.KNOWN_KEYS]
+
     @staticmethod
     def _parse_command(script_name: str, cmd_value: object) -> str | list[str]:
         if isinstance(cmd_value, str):
@@ -166,6 +174,12 @@ class ScriptLoader:
             descriptions[script_name] = description
 
         return scripts, descriptions
+
+    def load_unknown_keys(self) -> dict[str, list[str]]:
+        """Return the keys that each script sets and uvtask does not know."""
+        tool_section = _require_table(self._reader.read().get("tool", {}), "tool")
+        run_script = self._section_reader.get_run_script_section(tool_section)
+        return {name: keys for name, value in run_script.items() if (keys := self._parser.unknown_keys(value))}
 
 
 class VersionLoader:

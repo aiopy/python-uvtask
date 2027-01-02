@@ -4,6 +4,7 @@ import pytest
 
 from uvtask.commands import (
     MAX_RESOLUTION_DEPTH,
+    Command,
     CommandBuilder,
     CommandExecutorOrchestrator,
     CommandValidator,
@@ -177,11 +178,11 @@ class TestVerboseOutputHandler:
     @patch("uvtask.commands.color_service")
     def test_show_execution_info(self, mock_color: MagicMock) -> None:
         mock_color.bold_green.side_effect = lambda x: x
-        VerboseOutputHandler.show_execution_info("test", ["echo test"], ["pre"], ["post"], 1)
+        VerboseOutputHandler.show_execution_info("test", [Command("echo test")], [Command("pre")], [Command("post")], 1)
         assert mock_color.bold_green.called
 
     def test_show_execution_info_no_verbose(self, capsys: pytest.CaptureFixture[str]) -> None:
-        VerboseOutputHandler.show_execution_info("test", ["echo test"], [], [], 0)
+        VerboseOutputHandler.show_execution_info("test", [Command("echo test")], [], [], 0)
         captured = capsys.readouterr()
         assert "Command: test" not in captured.err
 
@@ -211,7 +212,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.return_value = 0
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], [], [], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [], [], 0, 0)
         assert exc_info.value.code == 0
         mock_executor.execute.assert_called_once_with("echo test", 0, 0)
 
@@ -220,7 +221,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.return_value = 0
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], ["echo pre"], [], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [Command("echo pre")], [], 0, 0)
         assert exc_info.value.code == 0
         assert mock_executor.execute.call_count == 2
 
@@ -229,7 +230,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.return_value = 1
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], ["echo pre"], [], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [Command("echo pre")], [], 0, 0)
         assert exc_info.value.code == 1
 
     def test_execute_main_command_failure(self) -> None:
@@ -237,7 +238,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.side_effect = [0, 1]
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], ["echo pre"], [], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [Command("echo pre")], [], 0, 0)
         assert exc_info.value.code == 1
 
     def test_execute_with_post_hooks(self) -> None:
@@ -245,7 +246,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.side_effect = [0, 0, 0]
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], ["echo pre"], ["echo post"], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [Command("echo pre")], [Command("echo post")], 0, 0)
         assert exc_info.value.code == 0
         assert mock_executor.execute.call_count == 3
 
@@ -254,7 +255,7 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.side_effect = [0, 0, 1]
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], ["echo pre"], ["echo post"], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [Command("echo pre")], [Command("echo post")], 0, 0)
         assert exc_info.value.code == 1
 
     def test_execute_keyboard_interrupt(self) -> None:
@@ -262,5 +263,5 @@ class TestCommandExecutorOrchestrator:
         mock_executor.execute.side_effect = KeyboardInterrupt()
         orchestrator = CommandExecutorOrchestrator(mock_executor)
         with pytest.raises(SystemExit) as exc_info:
-            orchestrator.execute("test", ["echo test"], [], [], 0, 0)
+            orchestrator.execute("test", [Command("echo test")], [], [], 0, 0)
         assert exc_info.value.code == 130

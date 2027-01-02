@@ -89,6 +89,8 @@ an error. Use a list of commands there.
 Scripts run from the directory that holds it. On Linux and macOS, a file found in a parent directory must belong
 to you or to root.
 
+A key that `uvtask` does not know, such as a misspelled `descripton`, is ignored with a warning.
+
 You can also nest scripts under `[tool.uvtask.run-script]` if you prefer a namespaced layout.
 
 See this repository's [pyproject.toml](pyproject.toml) for a full real-world script catalog.
@@ -106,6 +108,14 @@ all = ["static"]
 ```
 
 Running `uvx uvtask all` executes `lint` then `test`. A referenced script runs with its own hooks.
+
+If a command fails, the rest do not run and `uvtask` exits with its code. It also names the script that failed:
+
+```text
+error: 'lint' failed with exit code 1: uv run ruff check .
+```
+
+On Linux and macOS the last command takes over the `uvtask` process, so if that one fails you see only its own output.
 
 A script whose command is its own name, such as `pytest = "pytest"`, runs the program with that name.
 
@@ -168,7 +178,7 @@ static-analysis = { command = ["static-analysis:linter", "static-analysis:types"
 | `-v` / `--verbose` | Show command and exit codes (stackable) |
 | `--no-hooks` / `--ignore-scripts` | Skip pre/post hooks |
 | `--color` | Control color output: `auto`, `always`, or `never` |
-| `help [command]` | Show per-command documentation from `description` |
+| `help [command]` | Show the `description` of a command and what it runs |
 | `-V` / `--version` | Print version |
 | `-h` / `--help` | Print general help |
 
@@ -184,7 +194,7 @@ Everything else is treated as untrusted:
 - **Forwarded arguments** are quoted before reaching the shell — `shlex.join` on Unix, and double quotes that hold
   in both `cmd.exe` and `.cmd` programs on Windows — so a value like `foo&whoami` is passed through as data rather
   than run as a second command.
-- **Script names and descriptions** are stripped of terminal control and bidirectional characters before display,
+- **Script names, descriptions and commands** are stripped of terminal control and bidirectional characters before display,
   so a manifest cannot rewrite what you see in `--help` or `uvtask help <command>`.
 - **Malformed scripts are rejected** rather than coerced. A table without a `command` key, a
   non-string command, a circular reference, or a reference graph that expands past 512 commands

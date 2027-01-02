@@ -4,7 +4,6 @@ import pytest
 
 from uvtask.hooks import (
     ArgvHookFlagParser,
-    HookCommandExtractor,
     HookDiscoverer,
     HookNameGenerator,
     HookStyleValidator,
@@ -21,16 +20,6 @@ class TestHookNameGenerator:
         pre, post = HookNameGenerator.npm_names("test")
         assert pre == "pretest"
         assert post == "posttest"
-
-
-class TestHookCommandExtractor:
-    def test_extract_string(self) -> None:
-        commands = HookCommandExtractor.extract_commands("echo hello")
-        assert commands == ["echo hello"]
-
-    def test_extract_list(self) -> None:
-        commands = HookCommandExtractor.extract_commands(["echo hello", "echo world"])
-        assert commands == ["echo hello", "echo world"]
 
 
 class TestHookStyleValidator:
@@ -56,48 +45,48 @@ class TestHookStyleValidator:
 class TestHookDiscoverer:
     def test_discover_composer_pre_post(self) -> None:
         scripts = {"pre-test": "echo pre", "post-test": "echo post", "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
-        assert pre_hooks == ["echo pre"]
-        assert post_hooks == ["echo post"]
+        assert pre_hooks == ["pre-test"]
+        assert post_hooks == ["post-test"]
 
     def test_discover_npm_pre_post(self) -> None:
         scripts = {"pretest": "echo pre", "posttest": "echo post", "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
-        assert pre_hooks == ["echo pre"]
-        assert post_hooks == ["echo post"]
+        assert pre_hooks == ["pretest"]
+        assert post_hooks == ["posttest"]
 
     def test_discover_only_pre(self) -> None:
         scripts = {"pre-test": "echo pre", "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
-        assert pre_hooks == ["echo pre"]
+        assert pre_hooks == ["pre-test"]
         assert post_hooks == []
 
     def test_discover_only_post(self) -> None:
         scripts = {"post-test": "echo post", "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
         assert pre_hooks == []
-        assert post_hooks == ["echo post"]
+        assert post_hooks == ["post-test"]
 
     def test_discover_list_hooks(self) -> None:
         scripts = {"pre-test": ["echo pre1", "echo pre2"], "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
-        assert pre_hooks == ["echo pre1", "echo pre2"]
+        assert pre_hooks == ["pre-test"]
         assert post_hooks == []
 
     def test_discover_mixed_styles_raises(self) -> None:
         scripts = {"pre-test": "echo pre", "posttest": "echo post", "test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         with pytest.raises(SystemExit):
             discoverer.discover("test", scripts)
 
     def test_discover_no_hooks(self) -> None:
         scripts = {"test": "echo test"}
-        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()), HookCommandExtractor())
+        discoverer = HookDiscoverer(HookNameGenerator(), HookStyleValidator(HookNameGenerator()))
         pre_hooks, post_hooks = discoverer.discover("test", scripts)
         assert pre_hooks == []
         assert post_hooks == []

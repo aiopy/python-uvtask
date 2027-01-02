@@ -174,6 +174,60 @@ class TestProjectDiscovery:
         assert "Traceback" not in result.stderr
 
 
+class TestUnknownKeys:
+    SCRIPTS = (
+        "[tool.run-script]\n"
+        'lint = { command = "echo lint", descripton = "Check the code" }\n'
+        'pre-lint = { command = "echo pre", timeout = 5 }\n'
+        'build = { command = "echo build", zzz = 1 }\n'
+        'all = ["lint"]\n'
+    )
+
+    def test_only_the_scripts_that_run_are_reported(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, self.SCRIPTS), "all")
+        assert (result.returncode, result.stdout.split()) == (0, ["pre", "lint"])
+        assert result.stderr.splitlines() == [
+            "warning: ignoring unknown key 'descripton' in script 'lint'; did you mean 'description'?",
+            "warning: ignoring unknown key 'timeout' in script 'pre-lint'",
+        ]
+
+    def test_general_help_reports_all_of_them(self, temp_dir: Path) -> None:
+        write(temp_dir, self.SCRIPTS)
+        assert run_uvtask(temp_dir, "--help").stderr.count("warning:") == 3
+        assert run_uvtask(temp_dir, "help").stderr.count("warning:") == 3
+        assert run_uvtask(temp_dir, "help", "build").stderr.count("warning:") == 1
+
+    def test_double_quiet_hides_them(self, temp_dir: Path) -> None:
+        assert run_uvtask(write(temp_dir, self.SCRIPTS), "-qq", "all").stderr == ""
+
+
+class TestFailureMessages:
+    def test_names_the_script_that_failed(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\nlint = "exit 3"\ncheck = ["lint", "echo END"]\n')
+        result = run_uvtask(temp_dir, "check")
+        assert (result.returncode, result.stdout) == (3, "")
+        assert result.stderr.splitlines()[-1] == "error: 'lint' failed with exit code 3: exit 3"
+        assert run_uvtask(temp_dir, "-qq", "check").stderr == ""
+
+    def test_names_the_hook_that_failed(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\npre-build = "exit 4"\nbuild = "echo BUILD"\n')
+        result = run_uvtask(temp_dir, "build")
+        assert (result.returncode, result.stdout) == (4, "")
+        assert result.stderr == "error: 'pre-build' failed with exit code 4: exit 4\n"
+
+    def test_a_single_command_reports_its_own_errors(self, temp_dir: Path) -> None:
+        result = run_uvtask(write(temp_dir, '[tool.run-script]\nlint = "exit 3"\n'), "lint")
+        assert (result.returncode, result.stderr) == (3, "")
+
+
+class TestCommandHelp:
+    def test_shows_what_the_script_runs(self, temp_dir: Path) -> None:
+        write(temp_dir, '[tool.run-script]\nlint = "ruff check ."\ncheck = { command = ["lint", "pytest"], description = "Check it" }\n')
+        assert "Command:\n  ruff check .\n" in run_uvtask(temp_dir, "help", "lint").stdout
+        result = run_uvtask(temp_dir, "help", "check")
+        assert result.stdout.startswith("Check it\n\nCommands:\n  lint\n  pytest\n\nUsage: uvtask [OPTIONS] check [ARGS]...\n")
+
+
 class TestOutput:
     def test_percent_sign_in_description(self, temp_dir: Path) -> None:
         write(temp_dir, '[tool.run-script]\ncov = { command = "echo hi", description = "50% done, need 100% coverage" }\n')

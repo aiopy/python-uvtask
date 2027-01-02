@@ -127,6 +127,7 @@ class AnsiColorFormatter:
         "bold_teal": f"{BOLD}{CYAN}",
         "teal": CYAN,
         "yellow": YELLOW,
+        "bold_yellow": f"{BOLD}{YELLOW}",
         "green": GREEN,
     }
 
@@ -211,6 +212,9 @@ class ColorService:
 
     def yellow(self, text: str) -> str:
         return self.format(text, "yellow")
+
+    def bold_yellow(self, text: str) -> str:
+        return self.format(text, "bold_yellow")
 
     def green(self, text: str) -> str:
         return self.format(text, "green")

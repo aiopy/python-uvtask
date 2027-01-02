@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from itertools import chain
 from shlex import join as shlex_join
 from sys import exit, platform, stderr
-from typing import TYPE_CHECKING, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, NamedTuple, Self, TypeAlias
 
 from uvtask.colors import color_service, preference_manager
 from uvtask.executor import CommandExecutor
@@ -45,6 +47,21 @@ class CommandValidator:
             exit(1)
 
 
+class Command(str):
+    """A shell command that remembers where pyproject.toml defines it."""
+
+    source: str
+    path: tuple[str, ...]
+
+    def __new__(cls, text: str, source: str | None = None, path: Iterable[str] = ()) -> Self:
+        command = super().__new__(cls, text)
+        # Without the forwarded arguments, which may hold something that should not be in a log.
+        command.source = text if source is None else source
+        # The names of the scripts that lead to it, from the one that was asked for.
+        command.path = tuple(path)
+        return command
+
+
 class ScriptRun(NamedTuple):
     """A referenced script that has hooks of its own, which run around its commands."""
 
@@ -53,11 +70,19 @@ class ScriptRun(NamedTuple):
     post_hooks: list[Step]
 
 
-Step: TypeAlias = "str | ScriptRun"
+Step: TypeAlias = "Command | ScriptRun"
 
 
 def _count_commands(steps: list[Step]) -> int:
-    return sum(1 if isinstance(step, str) else sum(_count_commands(part) for part in step) for step in steps)
+    return sum(1 if isinstance(step, Command) else sum(_count_commands(part) for part in step) for step in steps)
+
+
+def script_names(steps: Iterable[Step]) -> set[str]:
+    """Return the names of all the scripts that take part in the steps."""
+    names: set[str] = set()
+    for step in steps:
+        names.update(step.path if isinstance(step, Command) else script_names(chain(*step)))
+    return names
 
 
 def _append_args(command: str, script_args: str) -> str:
@@ -92,7 +117,7 @@ class CommandResolver:
                     raise ValueError(
                         f"'{path[-1] if path else entry}' has a multiline command, and cmd.exe runs only its first line; use a list of commands instead"
                     )
-                steps.append(_append_args(entry, script_args))
+                steps.append(Command(_append_args(entry, script_args), entry, path))
             if _count_commands(steps) > MAX_RESOLVED_COMMANDS:
                 raise ValueError(f"'{path[0] if path else entry}' expands to more than {MAX_RESOLVED_COMMANDS} commands")
         return steps
@@ -111,14 +136,17 @@ class CommandResolver:
         pre_hooks, post_hooks = self._discoverer.discover(name, all_scripts) if with_hooks else ([], [])
         if not pre_hooks and not post_hooks:
             return commands
-        # Hooks never receive the forwarded arguments.
         return [
             ScriptRun(
-                self.resolve(pre_hooks, all_scripts, child_path),
+                self.resolve_hooks(pre_hooks, all_scripts, child_path),
                 commands,
-                self.resolve(post_hooks, all_scripts, child_path),
+                self.resolve_hooks(post_hooks, all_scripts, child_path),
             )
         ]
+
+    def resolve_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, path: list[str]) -> list[Step]:
+        # Hooks never receive the forwarded arguments.
+        return [step for hook in hooks for step in self.resolve(all_scripts[hook], all_scripts, [*path, hook])]
 
 
 class UnsupportedArgumentError(Exception):
@@ -163,6 +191,9 @@ class CommandBuilder:
     ) -> list[Step]:
         path = [command_name] if command_name is not None else []
         return self._resolver.resolve(script, all_scripts or {}, path, _join_script_args(script_args), with_hooks)
+
+    def build_hooks(self, hooks: list[str], all_scripts: ScriptsMapping, command_name: str) -> list[Step]:
+        return self._resolver.resolve_hooks(hooks, all_scripts, [command_name])
 
 
 class HelpCommandHandler:
@@ -227,14 +258,22 @@ class HelpCommandHandler:
             )
         print(example_cmd)
 
+    def _print_commands(self, script: str | list[str]) -> None:
+        commands = [script] if isinstance(script, str) else script
+        print(color_service.bold_green("Command:" if len(commands) == 1 else "Commands:"))
+        for command in commands:
+            for line in sanitize_terminal_text(command).strip().splitlines():
+                print(f"  {line}")
+        print()
+
     def _print_usage_info(self, command_name: str) -> None:
         command_name = sanitize_terminal_text(command_name)
         command_cmd = color_service.bold_teal(command_name) if preference_manager.supports_color() else command_name
         usage_text = color_service.bold_green("Usage:") if preference_manager.supports_color() else "Usage:"
         prog_text = color_service.bold_teal("uvtask") if preference_manager.supports_color() else "uvtask"
         options_text = color_service.teal("[OPTIONS]") if preference_manager.supports_color() else "[OPTIONS]"
-        command_arg_text = color_service.teal("[COMMAND]") if preference_manager.supports_color() else "[COMMAND]"
-        print(f"{usage_text} {prog_text} {command_cmd} {options_text} {command_arg_text}")
+        args_text = color_service.teal("[ARGS]...") if preference_manager.supports_color() else "[ARGS]..."
+        print(f"{usage_text} {prog_text} {options_text} {command_cmd} {args_text}")
         print()
         help_cmd_text = color_service.bold("uvtask help <command>") if preference_manager.supports_color() else "uvtask help <command>"
         print(f"Use `{help_cmd_text}` for more information on a specific command.")
@@ -244,6 +283,8 @@ class HelpCommandHandler:
         self._validate_command_exists(command_name, scripts)
         preference_manager.set_output_stream("stdout")
         self._print_description_or_example(command_name, scripts, script_descriptions)
+        print()
+        self._print_commands(scripts[command_name])
         self._print_usage_info(command_name)
         exit(0)
 
@@ -258,6 +299,22 @@ class HelpCommandHandler:
         exit(0)
 
 
+def _shell_exit_code(exit_code: int) -> int:
+    # A command killed by a signal reports it as a negative number; shells use 128 + signal.
+    return 128 - exit_code if exit_code < 0 else exit_code
+
+
+def _print_failure(command: Command, exit_code: int) -> None:
+    exit_code = _shell_exit_code(exit_code)
+    # Whoever pressed Ctrl-C already knows why it stopped.
+    if exit_code in (0, 130):
+        return
+    first_line, *more_lines = sanitize_terminal_text(command.source).strip().splitlines() or [""]
+    name = color_service.yellow(sanitize_terminal_text(command.path[-1])) if command.path else "command"
+    text = f"{first_line} ..." if more_lines else first_line
+    print(f"{color_service.bold_red('error')}: '{name}' failed with exit code {exit_code}: {text}", file=stderr)
+
+
 class CommandExecutorOrchestrator:
     def __init__(
         self,
@@ -266,10 +323,14 @@ class CommandExecutorOrchestrator:
     ):
         self._executor = executor
         self._verbose = verbose_output or VerboseOutputHandler()
+        self._reports_failures = False
 
     def _run_step(self, step: Step, quiet_count: int, verbose_count: int) -> int:
-        if isinstance(step, str):
-            return self._executor.execute(step, quiet_count, verbose_count)
+        if isinstance(step, Command):
+            exit_code = self._executor.execute(step, quiet_count, verbose_count)
+            if self._reports_failures and quiet_count < 2:
+                _print_failure(step, exit_code)
+            return exit_code
         return self._run_script(step, quiet_count, verbose_count)
 
     def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
@@ -295,7 +356,7 @@ class CommandExecutorOrchestrator:
                     color_service.bold_green(f"Executing command {i + 1}/{len(main_commands)}"),
                     file=stderr,
                 )
-            if replace_process and isinstance(main_command, str) and i == len(main_commands) - 1:
+            if replace_process and isinstance(main_command, Command) and i == len(main_commands) - 1:
                 self._executor.replace_process(main_command)
             exit_code = self._run_step(main_command, quiet_count, verbose_count)
             if exit_code != 0:
@@ -323,12 +384,13 @@ class CommandExecutorOrchestrator:
     ) -> None:
         try:
             self._verbose.show_execution_info(command_name, main_commands, pre_hooks, post_hooks, verbose_count)
+            # With a single command it is clear which one failed.
+            self._reports_failures = _count_commands([*pre_hooks, *main_commands, *post_hooks]) > 1
             # The last command can take over the process when nothing is left to do after it.
             replace_process = quiet_count == verbose_count == 0
             main_exit_code = self._run_script(ScriptRun(pre_hooks, main_commands, post_hooks), quiet_count, verbose_count, replace_process)
             self._verbose.show_final_exit_code(main_exit_code, verbose_count)
-            # A command killed by a signal reports it as a negative number; shells use 128 + signal.
-            exit(128 - main_exit_code if main_exit_code < 0 else main_exit_code)
+            exit(_shell_exit_code(main_exit_code))
         except KeyboardInterrupt:
             if verbose_count > 0:
                 print(color_service.bold_red("Interrupted by user"), file=stderr)

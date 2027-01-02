@@ -53,26 +53,17 @@ class HookStyleValidator:
             exit(1)
 
 
-class HookCommandExtractor:
-    @staticmethod
-    def extract_commands(hook_value: str | list[str]) -> list[str]:
-        if isinstance(hook_value, list):
-            return hook_value
-        return [hook_value]
-
-
 class HookDiscoverer:
     def __init__(
         self,
         name_generator: HookNameGenerator,
         validator: HookStyleValidator,
-        extractor: HookCommandExtractor,
     ):
         self._name_generator = name_generator
         self._validator = validator
-        self._extractor = extractor
 
     def discover(self, command_name: str, all_scripts: ScriptsMapping) -> tuple[list[str], list[str]]:
+        """Return the names of the scripts that run before and after the command."""
         composer_pre, composer_post = self._name_generator.composer_names(command_name)
         npm_pre, npm_post = self._name_generator.npm_names(command_name)
 
@@ -87,14 +78,14 @@ class HookDiscoverer:
         post_hooks = []
 
         if has_composer_pre:
-            pre_hooks.extend(self._extractor.extract_commands(all_scripts[composer_pre]))
+            pre_hooks.append(composer_pre)
         elif has_npm_pre:
-            pre_hooks.extend(self._extractor.extract_commands(all_scripts[npm_pre]))
+            pre_hooks.append(npm_pre)
 
         if has_composer_post:
-            post_hooks.extend(self._extractor.extract_commands(all_scripts[composer_post]))
+            post_hooks.append(composer_post)
         elif has_npm_post:
-            post_hooks.extend(self._extractor.extract_commands(all_scripts[npm_post]))
+            post_hooks.append(npm_post)
 
         return pre_hooks, post_hooks
 
@@ -114,6 +105,5 @@ name_generator = HookNameGenerator()
 hook_discoverer = HookDiscoverer(
     name_generator,
     HookStyleValidator(name_generator),
-    HookCommandExtractor(),
 )
 argv_hook_flag_parser = ArgvHookFlagParser()
