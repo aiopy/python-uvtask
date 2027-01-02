@@ -496,7 +496,9 @@ class CommandExecutorOrchestrator:
         if exit_code != 0:
             return exit_code
         exit_code = self._execute_main_commands(script.commands, quiet_count, verbose_count, replace_process and not script.post_hooks)
-        return self._execute_post_hooks(script.post_hooks, exit_code, quiet_count, verbose_count)
+        if exit_code != 0:
+            return exit_code
+        return self._execute_post_hooks(script.post_hooks, quiet_count, verbose_count)
 
     def _execute_pre_hooks(self, pre_hooks: list[Step], quiet_count: int, verbose_count: int) -> int:
         for hook in pre_hooks:
@@ -519,13 +521,14 @@ class CommandExecutorOrchestrator:
                 break
         return main_exit_code
 
-    def _execute_post_hooks(self, post_hooks: list[Step], main_exit_code: int, quiet_count: int, verbose_count: int) -> int:
+    def _execute_post_hooks(self, post_hooks: list[Step], quiet_count: int, verbose_count: int) -> int:
+        exit_code = 0
         for hook in post_hooks:
             hook_exit_code = self._run_step(hook, quiet_count, verbose_count)
-            if main_exit_code == 0 and hook_exit_code != 0:
-                main_exit_code = hook_exit_code
+            if exit_code == 0 and hook_exit_code != 0:
+                exit_code = hook_exit_code
                 self._verbose.show_hook_failure("Post-hook", hook_exit_code, verbose_count)
-        return main_exit_code
+        return exit_code
 
     def execute(
         self,

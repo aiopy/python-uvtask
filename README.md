@@ -86,7 +86,7 @@ deploy = { command = "./deploy.sh {env}", args = { env = { choices = ["staging",
 
 # Hooks, by name
 pre-test = "docker compose up --detach --wait db"
-post-test = "docker compose down"
+post-test = "uv run coverage report"
 
 # Variables for every command: "uv run mypy {paths}"
 [tool.uvtask.vars]
