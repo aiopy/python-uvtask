@@ -1,0 +1,125 @@
+[project]
+site_name = "uvtask"
+site_url = "https://aiopy.github.io/python-uvtask/"
+site_description = "uvtask is a fast, zero-dependency task runner for uv. Define project scripts in pyproject.toml and run them with uvx uvtask."
+site_author = "uvtask contributors"
+copyright = "MIT © uvtask contributors. An independent project, not affiliated with Astral."
+repo_url = "https://github.com/aiopy/python-uvtask"
+repo_name = "aiopy/python-uvtask"
+edit_uri = "edit/main/docs/"
+nav = [
+    { "Home" = "index.md" },
+    { "Get started" = "getting-started.md" },
+    { "Guides" = [
+        { "Write scripts" = "scripts.md" },
+        { "Run scripts in parallel" = "parallel.md" },
+        { "Hooks" = "hooks.md" },
+        { "Environment and directory" = "environment.md" },
+        { "Forward arguments" = "arguments.md" },
+        { "Tab completion" = "completion.md" },
+        { "Editor extension" = "editor.md" },
+        { "CI, pre-commit and monorepos" = "recipes.md" },
+        { "AI coding agents" = "ai-agents.md" },
+    ] },
+    { "Reference" = [
+        { "Configuration" = "configuration.md" },
+        { "Command line" = "cli.md" },
+        { "Security model" = "security.md" },
+    ] },
+    { "Compare" = [
+        { "uvtask and the alternatives" = "comparison.md" },
+        { "Migrate to uvtask" = "migration.md" },
+    ] },
+    { "FAQ and troubleshooting" = "faq.md" },
+]
+
+[project.theme]
+language = "en"
+custom_dir = "overrides"
+features = [
+    "content.action.edit",
+    "content.code.copy",
+    "content.tabs.link",
+    "navigation.footer",
+    "navigation.instant",
+    "navigation.path",
+    "navigation.sections",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+]
+
+[project.theme.icon]
+logo = "lucide/square-terminal"
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+
+# Publishes /llms.txt, /llms-full.txt and a Markdown copy of every page, for AI assistants.
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = """
+Key facts:
+
+- Scripts live in `[tool.run-script]` in `pyproject.toml`. `[tool.uvtask.run-script]` also works and wins when both exist.
+- Run one with `uvx uvtask <script>` (nothing to install) or `uvtask <script>` after `uv tool install uvtask`.
+- A script is a string, a list, or a table with `command` and optional `description`, `env`, `cwd` and `parallel`.
+- A list entry that is the name of another script runs that script. Any other entry is a shell command.
+- uvtask does not activate the virtual environment: write `uv run pytest`, not `pytest`.
+- Options go before the script name. Everything after it is forwarded to the script.
+"""
+
+[project.plugins.llmstxt.sections]
+"Start here" = [
+    { "index.md" = "What uvtask is and when to use it" },
+    { "getting-started.md" = "Install uvtask and run a first script" },
+]
+"Guides" = [
+    { "scripts.md" = "Script formats, chains, groups and multiline commands" },
+    { "parallel.md" = "Run scripts at the same time with parallel = true" },
+    { "hooks.md" = "Scripts that run before and after another script" },
+    { "environment.md" = "Set env and cwd per script" },
+    { "arguments.md" = "Forward extra arguments and how they are quoted" },
+    { "completion.md" = "Tab completion for Bash, Zsh, Fish and PowerShell" },
+    { "editor.md" = "VS Code and Cursor extension" },
+    { "recipes.md" = "GitHub Actions, pre-commit, monorepos and common scripts" },
+    { "ai-agents.md" = "Instructions to give to AI coding agents" },
+]
+"Reference" = [
+    { "configuration.md" = "Every key, its type, default and validation rules" },
+    { "cli.md" = "Every option, exit code and environment variable" },
+    { "security.md" = "What is trusted, what is not, and how it is handled" },
+]
+"Compare" = [
+    { "comparison.md" = "uvtask, Poe the Poet, taskipy, Hatch, just and make" },
+    { "migration.md" = "Move from Poe the Poet, taskipy, npm, Composer or make" },
+]
+"Optional" = [
+    { "faq.md" = "Common questions and error messages" },
+]

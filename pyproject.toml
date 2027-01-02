@@ -16,12 +16,14 @@ maintainers = [
 classifiers = [
     "Intended Audience :: Information Technology",
     "Intended Audience :: System Administrators",
+    "Environment :: Console",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Software Development :: Libraries",
     "Topic :: Software Development",
+    "Topic :: Software Development :: Build Tools",
     "Typing :: Typed",
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -34,16 +36,19 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = []
-description = "An extremely fast Python task runner."
+description = "A fast, zero-dependency task runner for uv: define scripts in pyproject.toml and run them with uvx uvtask."
 version = "0.0.0"
 keywords = [
-    "uv", 
+    "uv",
     "uvx",
-    "scripts", 
-    "tool", 
+    "task-runner",
     "pyproject",
-    "task",
-    "runner",
+    "scripts",
+    "run-script",
+    "parallel",
+    "hooks",
+    "cli",
+    "developer-tools",
 ]
 license = { text = "MIT" }
 name = "uvtask"
@@ -62,10 +67,15 @@ dev = [
     "ty>=1.5.0", # static-analysis:types
     "xenon>=0.9.3", # complexity:enforcement
 ]
+docs = [
+    "zensical>=0.1.9", # docs
+]
 
 [project.urls]
-"documentation" = "https://github.com/aiopy/python-uvtask/README.md"
-"repository" = "https://github.com/aiopy/python-uvtask"
+Homepage = "https://aiopy.github.io/python-uvtask/"
+Documentation = "https://aiopy.github.io/python-uvtask/"
+Repository = "https://github.com/aiopy/python-uvtask"
+Issues = "https://github.com/aiopy/python-uvtask/issues"
 
 [tool.bandit]
 exclude_dirs = ["tests"]
@@ -163,6 +173,8 @@ unit-tests = { command = "uv run pytest tests/unit", description = "Run unit tes
 integration-tests = { command = "uv run pytest tests/integration", description = "Run integration tests with pytest" }
 functional-tests = { command = "uv run pytest -n1 tests/functional", description = "Run functional tests with pytest" }
 coverage = { command = "uv run pytest -n1 --cov --cov-report=html", description = "Run tests with coverage report in HTML using pytest" }
+docs = { command = "uv run --only-group docs zensical serve", description = "Preview the documentation with live reload" }
+"docs:build" = { command = "uv run --only-group docs zensical build --clean --strict", description = "Build the documentation into site and fail on broken links" }
 clean = { command = """python -c "import shutil, glob; [shutil.rmtree(p, ignore_errors=True) for pattern in ['build', 'dist', '*.egg-info', '**/__pycache__'] for p in glob.glob(pattern, recursive=True)]" """, description = "Remove build artifacts and cache directories" }
 
 [project.scripts]
