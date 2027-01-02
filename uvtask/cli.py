@@ -13,7 +13,7 @@ from uvtask.commands import (
     HelpCommandHandler,
     Step,
 )
-from uvtask.config import ScriptLoader, VersionLoader, find_project_root, script_loader, version_loader
+from uvtask.config import ScriptLoader, UntrustedProjectError, VersionLoader, find_project_root, script_loader, version_loader
 from uvtask.executor import command_executor
 from uvtask.hooks import hook_discoverer
 from uvtask.parser import ArgumentParserBuilder, ArgvParser
@@ -50,12 +50,7 @@ class CliApplication:
         if info_option == "version":
             self._parser_builder.build_main_parser().parse_args()
 
-        project_root = find_project_root(getcwd())
-        if project_root is None:
-            if info_option == "help":
-                self._print_help_without_project()
-            print("Error: pyproject.toml not found in current directory or any parent directory!", file=stderr)
-            exit(1)
+        project_root = self._find_project_root(info_option)
         # Scripts are written relative to the project, so they run from its root.
         chdir(project_root)
 
@@ -90,6 +85,22 @@ class CliApplication:
         post_steps = self._build_commands(post_hooks, [], scripts, command_name)
 
         self._executor_orchestrator.execute(command_name, main_commands, pre_steps, post_steps, quiet_count, verbose_count)
+
+    def _find_project_root(self, info_option: str | None) -> str:
+        try:
+            project_root = find_project_root(getcwd())
+            message = "Error: pyproject.toml not found in current directory or any parent directory!"
+        except UntrustedProjectError as error:
+            project_root = None
+            message = (
+                f"{color_service.bold_red('error')}: {sanitize_terminal_text(str(error))}\n  If you trust it, run uvtask from the directory that holds it."
+            )
+        if project_root is not None:
+            return project_root
+        if info_option == "help":
+            self._print_help_without_project()
+        print(message, file=stderr)
+        exit(1)
 
     def _load_scripts(self) -> tuple[ScriptsMapping, dict[str, str]]:
         try:

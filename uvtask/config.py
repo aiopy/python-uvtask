@@ -72,14 +72,42 @@ def _require_table(value: object, name: str) -> dict:
     return value
 
 
+class UntrustedProjectError(Exception):
+    """The closest pyproject.toml is in a parent directory and belongs to another user."""
+
+
+def _trusted_owners() -> set[int] | None:
+    """Return the user ids whose files we accept, or None where files have no numeric owner."""
+    if not hasattr(os, "geteuid"):
+        return None
+    user = os.geteuid()
+    owners = {0, user}
+    sudo_user = os.environ.get("SUDO_UID", "")
+    if user == 0 and sudo_user.isdecimal():
+        owners.add(int(sudo_user))
+    return owners
+
+
+def _has_trusted_owner(path: str) -> bool:
+    owners = _trusted_owners()
+    # lstat covers the link itself: a link to one of our own files can still be someone else's.
+    return owners is None or {os.stat(path).st_uid, os.lstat(path).st_uid} <= owners
+
+
 def find_project_root(start: str | Path) -> str | None:
-    """Return the closest directory, from start upwards, that has a pyproject.toml."""
-    directory = os.fspath(start)
-    while not os.path.isfile(os.path.join(directory, "pyproject.toml")):
+    """Return the closest directory, from start upwards, that has a pyproject.toml.
+
+    The user chose the start directory but not its parents. In a shared one such as /tmp,
+    anybody can leave a manifest, so a file found there must belong to the user or to root.
+    """
+    start = directory = os.fspath(start)
+    while not os.path.isfile(manifest := os.path.join(directory, "pyproject.toml")):
         parent = os.path.dirname(directory)
         if parent == directory:
             return None
         directory = parent
+    if directory != start and not _has_trusted_owner(manifest):
+        raise UntrustedProjectError(f"{manifest} belongs to another user")
     return directory
 
 

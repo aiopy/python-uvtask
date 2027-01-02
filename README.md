@@ -83,7 +83,8 @@ echo 'Done!'
 ```
 
 `uvtask` uses the closest `pyproject.toml`, starting in the current directory and going up through its parents.
-Scripts run from the directory that holds it.
+Scripts run from the directory that holds it. On Linux and macOS, a file found in a parent directory must belong
+to you or to root.
 
 You can also nest scripts under `[tool.uvtask.run-script]` if you prefer a namespaced layout.
 
@@ -184,6 +185,9 @@ Everything else is treated as untrusted:
 - **Malformed scripts are rejected** rather than coerced. A table without a `command` key, a
   non-string command, a circular reference, or a reference graph that expands past 512 commands
   fails with a config error instead of being handed to the shell.
+- **A `pyproject.toml` in a parent directory** is used only if it belongs to you or to root (on Linux and macOS),
+  so a file that another user left in a shared directory such as `/tmp` does not run. If you trust that file,
+  run `uvtask` from the directory that holds it.
 
 Hooks are skipped only by `--no-hooks` / `--ignore-scripts` placed *before* the command name.
 The same flag after the command name is forwarded to the underlying script, so arguments meant
