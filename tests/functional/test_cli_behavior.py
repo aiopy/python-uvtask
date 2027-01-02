@@ -146,10 +146,12 @@ class TestReferencesAndHooks:
         result = run_uvtask(temp_dir, "all")
         assert (result.returncode, result.stdout) == (3, "")
 
-    def test_nested_post_hook_runs_after_a_failure(self, temp_dir: Path) -> None:
+    def test_post_hook_does_not_run_after_a_failure(self, temp_dir: Path) -> None:
         write(temp_dir, '[tool.run-script]\nbuild = "exit 4"\npost-build = "echo POST"\nall = ["build", "echo END"]\n')
         result = run_uvtask(temp_dir, "all")
-        assert (result.returncode, result.stdout) == (4, "POST\n")
+        assert (result.returncode, result.stdout) == (4, "")
+        result = run_uvtask(temp_dir, "build")
+        assert (result.returncode, result.stdout) == (4, "")
 
 
 class TestProjectDiscovery:
@@ -420,7 +422,7 @@ class TestLastCommand:
         assert "Final exit code: 3" in result.stderr
 
     def test_post_hook_still_runs(self, temp_dir: Path) -> None:
-        write(temp_dir, "[tool.run-script]\na = 'echo main; exit 3'\npost-a = 'echo post'\n")
+        write(temp_dir, "[tool.run-script]\na = 'echo main'\npost-a = 'echo post; exit 3'\n")
         result = run_uvtask(temp_dir, "a")
         assert (result.returncode, result.stdout.split()) == (3, ["main", "post"])
 

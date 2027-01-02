@@ -11,7 +11,7 @@ A hook is a script that runs before or after another one because of its name:
 [tool.run-script]
 pre-test = "docker compose up --detach --wait db"
 test = "uv run pytest"
-post-test = "docker compose down"
+post-test = "uv run coverage report"
 ```
 
 `uvtask test` runs the three in order.
@@ -29,10 +29,29 @@ Use one style per script. Mixing them for the same script is an error.
 | What fails | Script | Post-hook | Exit code |
 |------------|--------|-----------|-----------|
 | Pre-hook | Does not run | Does not run | The one of the pre-hook |
-| Script | | Runs | The one of the script |
+| Script | | Does not run | The one of the script |
 | Post-hook | | | The one of the post-hook, if the script passed |
 
-The post-hook runs even if the script fails, so it is a good place to clean up.
+The post-hook runs only if the script passes, as in npm.
+
+!!! note "Changed in January 2027"
+
+    Before, the post-hook also ran after a script that failed. If yours cleans up, move that into the script.
+
+To clean up in any case, on Linux and macOS, use `trap` in the script:
+
+```toml
+[tool.run-script]
+pre-test = "docker compose up --detach --wait db"
+test = """
+trap 'docker compose down' EXIT
+trap 'exit 130' INT
+uv run pytest
+"""
+```
+
+The first `trap` runs its command when the script ends, and the second one makes Ctrl-C end it too. The exit code is still
+the one of `pytest`.
 
 ## Hooks and other scripts
 

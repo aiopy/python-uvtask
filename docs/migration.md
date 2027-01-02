@@ -94,7 +94,7 @@ test = "uv run pytest"
 - `pre_test` and `post_test` are [hooks](hooks.md), as in taskipy.
 - `task lint` becomes the name alone in a list: `["lint"]`.
 - `task lint && task test` becomes `["lint", "test"]`.
-- uvtask runs the post-hook even if the script fails. taskipy does not.
+- The post-hook runs only if the script passes, as in taskipy.
 - `[tool.taskipy.variables]` becomes [`[tool.uvtask.vars]`](variables.md). Each `{name}` is replaced without `use_vars`.
 
 ## From npm or Composer
