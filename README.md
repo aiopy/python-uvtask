@@ -213,16 +213,16 @@ Time to run a task that does nothing (`true`), so this is the overhead each tool
 | Tool | Mean |
 |------|-----:|
 | make | 3 ms |
-| just 1.60.0 | 4 ms |
-| **uvtask** | **36 ms** |
-| taskipy 1.14.1 | 57 ms |
-| **uvx uvtask** | **68 ms** |
-| Poe the Poet 0.49.0 | 85 ms |
-| Hatch 1.18.2 (`hatch run`) | 144 ms |
+| just 1.60.0 | 3 ms |
+| **uvtask** | **25 ms** |
+| **uvx uvtask** | **61 ms** |
+| taskipy 1.14.1 | 62 ms |
+| Poe the Poet 0.49.0 | 105 ms |
+| Hatch 1.18.2 (`hatch run`) | 167 ms |
 
 `make` and `just` are native binaries. Starting Python alone takes 15 ms of the other rows.
 
-Measured with [hyperfine](https://github.com/sharkdp/hyperfine) (60 runs, warm cache) and Python 3.13 on a 4-core Linux VM.
+Measured with [hyperfine](https://github.com/sharkdp/hyperfine) (100 runs, warm cache) and Python 3.13 on a 4-core Linux VM.
 Your numbers will differ, so run it yourself with [benchmarks/run.sh](benchmarks/run.sh), which needs `uv`, `hyperfine` and `make`.
 
 ## Development

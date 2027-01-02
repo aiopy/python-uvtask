@@ -5,11 +5,12 @@ import re
 # Script names and descriptions come from pyproject.toml, so dropping ESC and the other
 # control characters (C0, DEL and C1) keeps a hostile manifest from rewriting what the terminal
 # displays. Bidirectional marks go too, since they reorder the text around them.
-_UNSAFE_TERMINAL_CHARS = re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]')
+# Left uncompiled, since running a script never needs it; re caches it after the first use.
+_UNSAFE_TERMINAL_CHARS = r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'
 
 
 def sanitize_terminal_text(text: str) -> str:
-    return _UNSAFE_TERMINAL_CHARS.sub('', text)
+    return re.sub(_UNSAFE_TERMINAL_CHARS, '', text)
 
 
 class CommandMatcher:

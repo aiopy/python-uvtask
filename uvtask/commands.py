@@ -272,11 +272,11 @@ class CommandExecutorOrchestrator:
             return self._executor.execute(step, quiet_count, verbose_count)
         return self._run_script(step, quiet_count, verbose_count)
 
-    def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int) -> int:
+    def _run_script(self, script: ScriptRun, quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
         exit_code = self._execute_pre_hooks(script.pre_hooks, quiet_count, verbose_count)
         if exit_code != 0:
             return exit_code
-        exit_code = self._execute_main_commands(script.commands, quiet_count, verbose_count)
+        exit_code = self._execute_main_commands(script.commands, quiet_count, verbose_count, replace_process and not script.post_hooks)
         return self._execute_post_hooks(script.post_hooks, exit_code, quiet_count, verbose_count)
 
     def _execute_pre_hooks(self, pre_hooks: list[Step], quiet_count: int, verbose_count: int) -> int:
@@ -287,7 +287,7 @@ class CommandExecutorOrchestrator:
                 return exit_code
         return 0
 
-    def _execute_main_commands(self, main_commands: list[Step], quiet_count: int, verbose_count: int) -> int:
+    def _execute_main_commands(self, main_commands: list[Step], quiet_count: int, verbose_count: int, replace_process: bool = False) -> int:
         main_exit_code = 0
         for i, main_command in enumerate(main_commands):
             if verbose_count > 0 and len(main_commands) > 1:
@@ -295,6 +295,8 @@ class CommandExecutorOrchestrator:
                     color_service.bold_green(f"Executing command {i + 1}/{len(main_commands)}"),
                     file=stderr,
                 )
+            if replace_process and isinstance(main_command, str) and i == len(main_commands) - 1:
+                self._executor.replace_process(main_command)
             exit_code = self._run_step(main_command, quiet_count, verbose_count)
             if exit_code != 0:
                 main_exit_code = exit_code
@@ -321,9 +323,12 @@ class CommandExecutorOrchestrator:
     ) -> None:
         try:
             self._verbose.show_execution_info(command_name, main_commands, pre_hooks, post_hooks, verbose_count)
-            main_exit_code = self._run_script(ScriptRun(pre_hooks, main_commands, post_hooks), quiet_count, verbose_count)
+            # The last command can take over the process when nothing is left to do after it.
+            replace_process = quiet_count == verbose_count == 0
+            main_exit_code = self._run_script(ScriptRun(pre_hooks, main_commands, post_hooks), quiet_count, verbose_count, replace_process)
             self._verbose.show_final_exit_code(main_exit_code, verbose_count)
-            exit(main_exit_code)
+            # A command killed by a signal reports it as a negative number; shells use 128 + signal.
+            exit(128 - main_exit_code if main_exit_code < 0 else main_exit_code)
         except KeyboardInterrupt:
             if verbose_count > 0:
                 print(color_service.bold_red("Interrupted by user"), file=stderr)
